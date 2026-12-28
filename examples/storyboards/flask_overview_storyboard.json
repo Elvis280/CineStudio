@@ -1,0 +1,627 @@
+{
+  "storyboard_id": "sb:pallets_flask:overview:33eff5f1b63e16",
+  "identity": {
+    "owner": "pallets",
+    "repo": "flask",
+    "canonical_url": "https://github.com/pallets/flask"
+  },
+  "commit_sha": "49943b5a9441",
+  "mode": "OVERVIEW",
+  "selected_component_id": null,
+  "repository_category": "library_or_framework",
+  "title": "pallets/flask \u2014 Repository Overview",
+  "summary": "The Python micro framework for building web applications.",
+  "provider_name": "mock",
+  "model_name": "deterministic-mock-v1",
+  "is_mock": true,
+  "prompt_version": "1.0.0",
+  "architecture_artifact_id": "arch:gitdiagram_mcp:pallets/flask:49943b5a9441:a2b2f217076c",
+  "architecture_version_status": "unknown",
+  "chapters": [
+    {
+      "chapter_id": "ch_1_intro",
+      "order": 1,
+      "title": "Meet pallets/flask",
+      "learning_objective": "Introduce the project purpose and who it is built for.",
+      "explanation_scope": "Repository description and high-level purpose.",
+      "component_ids": [],
+      "required_evidence_ids": [
+        "ev:documentation:2e9d1f4e4a",
+        "ev:documentation:75ae68ba85"
+      ],
+      "suggested_templates": [
+        "mascot_intro"
+      ],
+      "scenes": [
+        {
+          "scene_id": "ch_1_intro_s1",
+          "chapter_id": "ch_1_intro",
+          "template": "mascot_intro",
+          "title": "Meet pallets/flask",
+          "narration": [
+            {
+              "segment_id": "ch_1_intro_s1_seg_0",
+              "text": "Welcome to pallets/flask. The Python micro framework for building web applications.",
+              "evidence_ids": [
+                "ev:documentation:2e9d1f4e4a",
+                "ev:documentation:75ae68ba85",
+                "ev:declared:7c7e02b1ff"
+              ],
+              "uncertainty_note": null
+            }
+          ],
+          "evidence_references": [
+            {
+              "evidence_id": "ev:documentation:2e9d1f4e4a",
+              "classification": null,
+              "note": null
+            },
+            {
+              "evidence_id": "ev:documentation:75ae68ba85",
+              "classification": null,
+              "note": null
+            },
+            {
+              "evidence_id": "ev:declared:7c7e02b1ff",
+              "classification": null,
+              "note": null
+            }
+          ],
+          "visual_elements": [
+            {
+              "element_id": "ch_1_intro_s1_title",
+              "element_type": "title",
+              "content": "Meet pallets/flask",
+              "target_ref": null,
+              "properties": {}
+            }
+          ],
+          "character": {
+            "position": "center",
+            "action": "enter",
+            "target_element_id": "ch_1_intro_s1_title",
+            "expression": null
+          },
+          "animation_cues": [
+            {
+              "cue_id": "ch_1_intro_s1_cue_1",
+              "action": "reveal",
+              "target_id": "ch_1_intro_s1_title",
+              "trigger_phrase": "Welcome to",
+              "occurrence_index": 0,
+              "scene_event": null,
+              "duration_hint_ms": null
+            }
+          ],
+          "component_ids": [
+            "comp:application_logging",
+            "comp:application_scaffold",
+            "comp:application_setup",
+            "comp:application_signals"
+          ],
+          "asset_requests": [],
+          "duration_seconds": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "ch_2_purpose",
+      "order": 2,
+      "title": "Core Purpose and Features",
+      "learning_objective": "Explain the problem the project solves using repository evidence.",
+      "explanation_scope": "Developer usage and core library capabilities.",
+      "component_ids": [],
+      "required_evidence_ids": [
+        "ev:documentation:2e9d1f4e4a",
+        "ev:documentation:75ae68ba85",
+        "ev:declared:7c7e02b1ff"
+      ],
+      "suggested_templates": [
+        "problem_solution"
+      ],
+      "scenes": [
+        {
+          "scene_id": "ch_2_purpose_s1",
+          "chapter_id": "ch_2_purpose",
+          "template": "problem_solution",
+          "title": "Core Purpose and Features",
+          "narration": [
+            {
+              "segment_id": "ch_2_purpose_s1_seg_0",
+              "text": "In this walkthrough we focus on what pallets/flask actually provides according to its indexed metadata and documentation.",
+              "evidence_ids": [
+                "ev:documentation:2e9d1f4e4a",
+                "ev:documentation:75ae68ba85",
+                "ev:declared:7c7e02b1ff"
+              ],
+              "uncertainty_note": null
+            }
+          ],
+          "evidence_references": [
+            {
+              "evidence_id": "ev:documentation:2e9d1f4e4a",
+              "classification": null,
+              "note": null
+            },
+            {
+              "evidence_id": "ev:documentation:75ae68ba85",
+              "classification": null,
+              "note": null
+            },
+            {
+              "evidence_id": "ev:declared:7c7e02b1ff",
+              "classification": null,
+              "note": null
+            }
+          ],
+          "visual_elements": [
+            {
+              "element_id": "ch_2_purpose_s1_title",
+              "element_type": "title",
+              "content": "Core Purpose and Features",
+              "target_ref": null,
+              "properties": {}
+            }
+          ],
+          "character": {
+            "position": "left",
+            "action": "explain",
+            "target_element_id": "ch_2_purpose_s1_title",
+            "expression": null
+          },
+          "animation_cues": [
+            {
+              "cue_id": "ch_2_purpose_s1_cue_1",
+              "action": "highlight",
+              "target_id": "ch_2_purpose_s1_title",
+              "trigger_phrase": "what",
+              "occurrence_index": 0,
+              "scene_event": null,
+              "duration_hint_ms": null
+            }
+          ],
+          "component_ids": [
+            "comp:application_logging",
+            "comp:application_scaffold",
+            "comp:application_setup",
+            "comp:application_signals"
+          ],
+          "asset_requests": [],
+          "duration_seconds": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "ch_tech_stack",
+      "order": 3,
+      "title": "Technology Stack",
+      "learning_objective": "Explain the core runtime technologies and separate them from examples/tests.",
+      "explanation_scope": "Core runtime stack based on verified manifest evidence.",
+      "component_ids": [],
+      "required_evidence_ids": [
+        "ev:documentation:2e9d1f4e4a",
+        "ev:documentation:75ae68ba85",
+        "ev:declared:7c7e02b1ff",
+        "ev:declared:dcec312ec8"
+      ],
+      "suggested_templates": [
+        "tech_stack"
+      ],
+      "scenes": [
+        {
+          "scene_id": "ch_tech_stack_s1",
+          "chapter_id": "ch_tech_stack",
+          "template": "tech_stack",
+          "title": "Technology Stack",
+          "narration": [
+            {
+              "segment_id": "ch_tech_stack_s1_seg_0",
+              "text": "Based on the repository manifests and language statistics, core technologies include Python, Werkzeug, Jinja2, Click.",
+              "evidence_ids": [
+                "ev:documentation:2e9d1f4e4a",
+                "ev:documentation:75ae68ba85",
+                "ev:declared:7c7e02b1ff"
+              ],
+              "uncertainty_note": null
+            }
+          ],
+          "evidence_references": [
+            {
+              "evidence_id": "ev:documentation:2e9d1f4e4a",
+              "classification": null,
+              "note": null
+            },
+            {
+              "evidence_id": "ev:documentation:75ae68ba85",
+              "classification": null,
+              "note": null
+            },
+            {
+              "evidence_id": "ev:declared:7c7e02b1ff",
+              "classification": null,
+              "note": null
+            }
+          ],
+          "visual_elements": [
+            {
+              "element_id": "ch_tech_stack_s1_title",
+              "element_type": "title",
+              "content": "Technology Stack",
+              "target_ref": null,
+              "properties": {}
+            },
+            {
+              "element_id": "ch_tech_stack_s1_tech_0",
+              "element_type": "tech_badge",
+              "content": "Python",
+              "target_ref": null,
+              "properties": {}
+            },
+            {
+              "element_id": "ch_tech_stack_s1_tech_1",
+              "element_type": "tech_badge",
+              "content": "Werkzeug",
+              "target_ref": null,
+              "properties": {}
+            },
+            {
+              "element_id": "ch_tech_stack_s1_tech_2",
+              "element_type": "tech_badge",
+              "content": "Jinja2",
+              "target_ref": null,
+              "properties": {}
+            },
+            {
+              "element_id": "ch_tech_stack_s1_tech_3",
+              "element_type": "tech_badge",
+              "content": "Click",
+              "target_ref": null,
+              "properties": {}
+            }
+          ],
+          "character": {
+            "position": "left",
+            "action": "explain",
+            "target_element_id": "ch_tech_stack_s1_title",
+            "expression": null
+          },
+          "animation_cues": [
+            {
+              "cue_id": "ch_tech_stack_s1_cue_1",
+              "action": "reveal",
+              "target_id": "ch_tech_stack_s1_tech_0",
+              "trigger_phrase": "core technologies",
+              "occurrence_index": 0,
+              "scene_event": null,
+              "duration_hint_ms": null
+            }
+          ],
+          "component_ids": [
+            "comp:application_logging",
+            "comp:application_scaffold",
+            "comp:application_setup",
+            "comp:application_signals"
+          ],
+          "asset_requests": [],
+          "duration_seconds": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "ch_architecture",
+      "order": 4,
+      "title": "Architecture Walkthrough",
+      "learning_objective": "Walk through the major components from the stored architecture diagram.",
+      "explanation_scope": "High-level components and connections, noting version uncertainty.",
+      "component_ids": [
+        "comp:application_logging",
+        "comp:application_scaffold",
+        "comp:application_setup",
+        "comp:application_signals"
+      ],
+      "required_evidence_ids": [
+        "ev:documentation:2e9d1f4e4a",
+        "ev:documentation:75ae68ba85",
+        "ev:declared:7c7e02b1ff",
+        "ev:declared:dcec312ec8"
+      ],
+      "suggested_templates": [
+        "diagram_overview"
+      ],
+      "scenes": [
+        {
+          "scene_id": "ch_architecture_s1",
+          "chapter_id": "ch_architecture",
+          "template": "diagram_overview",
+          "title": "Architecture Walkthrough",
+          "narration": [
+            {
+              "segment_id": "ch_architecture_s1_seg_0",
+              "text": "The architecture diagram highlights Application logging, Application scaffold, Application setup, Application signals. Because the hosted diagram does not verify the exact commit, treat these relationships as an architectural guide rather than static proof.",
+              "evidence_ids": [
+                "ev:documentation:2e9d1f4e4a",
+                "ev:documentation:75ae68ba85",
+                "ev:declared:7c7e02b1ff"
+              ],
+              "uncertainty_note": "Hosted GitDiagram artifact does not report a commit SHA; exact alignment with the indexed commit is unverified."
+            }
+          ],
+          "evidence_references": [
+            {
+              "evidence_id": "ev:documentation:2e9d1f4e4a",
+              "classification": null,
+              "note": null
+            },
+            {
+              "evidence_id": "ev:documentation:75ae68ba85",
+              "classification": null,
+              "note": null
+            },
+            {
+              "evidence_id": "ev:declared:7c7e02b1ff",
+              "classification": null,
+              "note": null
+            }
+          ],
+          "visual_elements": [
+            {
+              "element_id": "ch_architecture_s1_title",
+              "element_type": "title",
+              "content": "Architecture Walkthrough",
+              "target_ref": null,
+              "properties": {}
+            },
+            {
+              "element_id": "ch_architecture_s1_comp_0",
+              "element_type": "component_node",
+              "content": "Application logging",
+              "target_ref": "comp:application_logging",
+              "properties": {}
+            },
+            {
+              "element_id": "ch_architecture_s1_comp_1",
+              "element_type": "component_node",
+              "content": "Application scaffold",
+              "target_ref": "comp:application_scaffold",
+              "properties": {}
+            },
+            {
+              "element_id": "ch_architecture_s1_comp_2",
+              "element_type": "component_node",
+              "content": "Application setup",
+              "target_ref": "comp:application_setup",
+              "properties": {}
+            },
+            {
+              "element_id": "ch_architecture_s1_comp_3",
+              "element_type": "component_node",
+              "content": "Application signals",
+              "target_ref": "comp:application_signals",
+              "properties": {}
+            }
+          ],
+          "character": {
+            "position": "left",
+            "action": "explain",
+            "target_element_id": "ch_architecture_s1_title",
+            "expression": null
+          },
+          "animation_cues": [
+            {
+              "cue_id": "ch_architecture_s1_cue_1",
+              "action": "draw",
+              "target_id": "ch_architecture_s1_comp_0",
+              "trigger_phrase": "architecture diagram",
+              "occurrence_index": 0,
+              "scene_event": null,
+              "duration_hint_ms": null
+            }
+          ],
+          "component_ids": [
+            "comp:application_logging",
+            "comp:application_scaffold",
+            "comp:application_setup",
+            "comp:application_signals"
+          ],
+          "asset_requests": [],
+          "duration_seconds": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "ch_primary_flow",
+      "order": 5,
+      "title": "Primary Execution Flow",
+      "learning_objective": "Trace how requests, data, or developer calls move through the repository.",
+      "explanation_scope": "Entry points and connected architecture components.",
+      "component_ids": [
+        "comp:application_logging",
+        "comp:application_scaffold",
+        "comp:application_setup"
+      ],
+      "required_evidence_ids": [
+        "ev:documentation:2e9d1f4e4a",
+        "ev:documentation:75ae68ba85",
+        "ev:declared:7c7e02b1ff"
+      ],
+      "suggested_templates": [
+        "user_flow"
+      ],
+      "scenes": [
+        {
+          "scene_id": "ch_primary_flow_s1",
+          "chapter_id": "ch_primary_flow",
+          "template": "user_flow",
+          "title": "Primary Execution Flow",
+          "narration": [
+            {
+              "segment_id": "ch_primary_flow_s1_seg_0",
+              "text": "Following the primary flow, execution moves across Application logging to Application scaffold to Application setup.",
+              "evidence_ids": [
+                "ev:documentation:2e9d1f4e4a",
+                "ev:documentation:75ae68ba85",
+                "ev:declared:7c7e02b1ff"
+              ],
+              "uncertainty_note": null
+            }
+          ],
+          "evidence_references": [
+            {
+              "evidence_id": "ev:documentation:2e9d1f4e4a",
+              "classification": null,
+              "note": null
+            },
+            {
+              "evidence_id": "ev:documentation:75ae68ba85",
+              "classification": null,
+              "note": null
+            },
+            {
+              "evidence_id": "ev:declared:7c7e02b1ff",
+              "classification": null,
+              "note": null
+            }
+          ],
+          "visual_elements": [
+            {
+              "element_id": "ch_primary_flow_s1_title",
+              "element_type": "title",
+              "content": "Primary Execution Flow",
+              "target_ref": null,
+              "properties": {}
+            }
+          ],
+          "character": {
+            "position": "left",
+            "action": "explain",
+            "target_element_id": "ch_primary_flow_s1_title",
+            "expression": null
+          },
+          "animation_cues": [
+            {
+              "cue_id": "ch_primary_flow_s1_cue_1",
+              "action": "point",
+              "target_id": "ch_primary_flow_s1_title",
+              "trigger_phrase": "primary flow",
+              "occurrence_index": 0,
+              "scene_event": null,
+              "duration_hint_ms": null
+            }
+          ],
+          "component_ids": [
+            "comp:application_logging",
+            "comp:application_scaffold",
+            "comp:application_setup",
+            "comp:application_signals"
+          ],
+          "asset_requests": [],
+          "duration_seconds": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "ch_summary",
+      "order": 6,
+      "title": "Wrap-Up and Next Steps",
+      "learning_objective": "Summarize takeaways and flag any unresolved limitations.",
+      "explanation_scope": "Key points and transparency about analysis coverage.",
+      "component_ids": [],
+      "required_evidence_ids": [
+        "ev:documentation:2e9d1f4e4a",
+        "ev:documentation:75ae68ba85"
+      ],
+      "suggested_templates": [
+        "mascot_outro"
+      ],
+      "scenes": [
+        {
+          "scene_id": "ch_summary_s1",
+          "chapter_id": "ch_summary",
+          "template": "mascot_outro",
+          "title": "Wrap-Up and Next Steps",
+          "narration": [
+            {
+              "segment_id": "ch_summary_s1_seg_0",
+              "text": "That wraps up our evidence-grounded overview of pallets/flask. Any unverified claims and missing assets remain flagged for follow-up.",
+              "evidence_ids": [
+                "ev:documentation:2e9d1f4e4a",
+                "ev:documentation:75ae68ba85",
+                "ev:declared:7c7e02b1ff"
+              ],
+              "uncertainty_note": null
+            }
+          ],
+          "evidence_references": [
+            {
+              "evidence_id": "ev:documentation:2e9d1f4e4a",
+              "classification": null,
+              "note": null
+            },
+            {
+              "evidence_id": "ev:documentation:75ae68ba85",
+              "classification": null,
+              "note": null
+            },
+            {
+              "evidence_id": "ev:declared:7c7e02b1ff",
+              "classification": null,
+              "note": null
+            }
+          ],
+          "visual_elements": [
+            {
+              "element_id": "ch_summary_s1_title",
+              "element_type": "title",
+              "content": "Wrap-Up and Next Steps",
+              "target_ref": null,
+              "properties": {}
+            }
+          ],
+          "character": {
+            "position": "right",
+            "action": "exit",
+            "target_element_id": "ch_summary_s1_title",
+            "expression": null
+          },
+          "animation_cues": [
+            {
+              "cue_id": "ch_summary_s1_cue_1",
+              "action": "transition",
+              "target_id": "ch_summary_s1_title",
+              "trigger_phrase": null,
+              "occurrence_index": 0,
+              "scene_event": "scene_end",
+              "duration_hint_ms": null
+            }
+          ],
+          "component_ids": [
+            "comp:application_logging",
+            "comp:application_scaffold",
+            "comp:application_setup",
+            "comp:application_signals"
+          ],
+          "asset_requests": [],
+          "duration_seconds": null
+        }
+      ]
+    }
+  ],
+  "unresolved_questions": [
+    "The hosted GitDiagram artifact does not report a commit SHA; verify whether its components match the indexed commit."
+  ],
+  "unresolved_assets": [],
+  "limitations": [
+    "Ignored 20 Mermaid click directive(s) as untrusted input.",
+    "Hosted GitDiagram artifact does not report a source commit SHA; version match against the indexed commit is unknown.",
+    "12 component source reference(s) could not be verified against the indexed file tree.",
+    "Source file retrieval incomplete: GitHub API rate limit exceeded (reset=1798487170). Set GITHUB_TOKEN to increase rate limits.",
+    "Generated using the deterministic MOCK provider (is_mock=true); no real LLM was called."
+  ],
+  "evidence_ids_used": [
+    "ev:declared:7c7e02b1ff",
+    "ev:documentation:2e9d1f4e4a",
+    "ev:documentation:75ae68ba85"
+  ],
+  "total_duration_seconds": null,
+  "created_at": "2026-12-28T19:06:58.405877Z"
+}

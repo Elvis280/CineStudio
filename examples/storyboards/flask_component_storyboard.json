@@ -1,0 +1,397 @@
+{
+  "storyboard_id": "sb:pallets_flask:comp:db69f5bdf61be4",
+  "identity": {
+    "owner": "pallets",
+    "repo": "flask",
+    "canonical_url": "https://github.com/pallets/flask"
+  },
+  "commit_sha": "49943b5a9441",
+  "mode": "COMPONENT_DEEP_DIVE",
+  "selected_component_id": "comp:flask_application",
+  "repository_category": "library_or_framework",
+  "title": "pallets/flask \u2014 comp:flask_application Deep Dive",
+  "summary": "The Python micro framework for building web applications.",
+  "provider_name": "mock",
+  "model_name": "deterministic-mock-v1",
+  "is_mock": true,
+  "prompt_version": "1.0.0",
+  "architecture_artifact_id": "arch:gitdiagram_mcp:pallets/flask:49943b5a9441:a2b2f217076c",
+  "architecture_version_status": "unknown",
+  "chapters": [
+    {
+      "chapter_id": "ch_1_component_purpose",
+      "order": 1,
+      "title": "Introducing Flask application",
+      "learning_objective": "Understand the role of Flask application inside pallets/flask.",
+      "explanation_scope": "Purpose, group placement, and repository boundaries.",
+      "component_ids": [
+        "comp:flask_application"
+      ],
+      "required_evidence_ids": [
+        "ev:documentation:2e9d1f4e4a",
+        "ev:documentation:75ae68ba85",
+        "ev:declared:7c7e02b1ff"
+      ],
+      "suggested_templates": [
+        "diagram_focus"
+      ],
+      "scenes": [
+        {
+          "scene_id": "ch_1_component_purpose_s1",
+          "chapter_id": "ch_1_component_purpose",
+          "template": "diagram_focus",
+          "title": "Introducing Flask application",
+          "narration": [
+            {
+              "segment_id": "ch_1_component_purpose_s1_seg_0",
+              "text": "The architecture diagram highlights Flask application, Application logging, Application scaffold, Application setup. Because the hosted diagram does not verify the exact commit, treat these relationships as an architectural guide rather than static proof.",
+              "evidence_ids": [
+                "ev:documentation:2e9d1f4e4a",
+                "ev:documentation:75ae68ba85",
+                "ev:declared:7c7e02b1ff"
+              ],
+              "uncertainty_note": "Hosted GitDiagram artifact does not report a commit SHA; exact alignment with the indexed commit is unverified."
+            }
+          ],
+          "evidence_references": [
+            {
+              "evidence_id": "ev:documentation:2e9d1f4e4a",
+              "classification": null,
+              "note": null
+            },
+            {
+              "evidence_id": "ev:documentation:75ae68ba85",
+              "classification": null,
+              "note": null
+            },
+            {
+              "evidence_id": "ev:declared:7c7e02b1ff",
+              "classification": null,
+              "note": null
+            }
+          ],
+          "visual_elements": [
+            {
+              "element_id": "ch_1_component_purpose_s1_title",
+              "element_type": "title",
+              "content": "Introducing Flask application",
+              "target_ref": null,
+              "properties": {}
+            },
+            {
+              "element_id": "ch_1_component_purpose_s1_comp_0",
+              "element_type": "component_node",
+              "content": "Flask application",
+              "target_ref": "comp:flask_application",
+              "properties": {}
+            },
+            {
+              "element_id": "ch_1_component_purpose_s1_comp_1",
+              "element_type": "component_node",
+              "content": "Application logging",
+              "target_ref": "comp:application_logging",
+              "properties": {}
+            },
+            {
+              "element_id": "ch_1_component_purpose_s1_comp_2",
+              "element_type": "component_node",
+              "content": "Application scaffold",
+              "target_ref": "comp:application_scaffold",
+              "properties": {}
+            },
+            {
+              "element_id": "ch_1_component_purpose_s1_comp_3",
+              "element_type": "component_node",
+              "content": "Application setup",
+              "target_ref": "comp:application_setup",
+              "properties": {}
+            }
+          ],
+          "character": {
+            "position": "left",
+            "action": "explain",
+            "target_element_id": "ch_1_component_purpose_s1_title",
+            "expression": null
+          },
+          "animation_cues": [
+            {
+              "cue_id": "ch_1_component_purpose_s1_cue_1",
+              "action": "zoom",
+              "target_id": "ch_1_component_purpose_s1_comp_0",
+              "trigger_phrase": "architecture diagram",
+              "occurrence_index": 0,
+              "scene_event": null,
+              "duration_hint_ms": null
+            }
+          ],
+          "component_ids": [
+            "comp:flask_application",
+            "comp:application_logging",
+            "comp:application_scaffold",
+            "comp:application_setup"
+          ],
+          "asset_requests": [],
+          "duration_seconds": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "ch_2_source_walkthrough",
+      "order": 2,
+      "title": "Inside Flask application",
+      "learning_objective": "Connect the architecture component to validated source files.",
+      "explanation_scope": "Primary files and grounded implementation observations.",
+      "component_ids": [
+        "comp:flask_application"
+      ],
+      "required_evidence_ids": [
+        "ev:documentation:2e9d1f4e4a",
+        "ev:documentation:75ae68ba85",
+        "ev:declared:7c7e02b1ff",
+        "ev:declared:dcec312ec8"
+      ],
+      "suggested_templates": [
+        "code_walkthrough"
+      ],
+      "scenes": [
+        {
+          "scene_id": "ch_2_source_walkthrough_s1",
+          "chapter_id": "ch_2_source_walkthrough",
+          "template": "code_walkthrough",
+          "title": "Inside Flask application",
+          "narration": [
+            {
+              "segment_id": "ch_2_source_walkthrough_s1_seg_0",
+              "text": "Direct source excerpts were not retrieved within budget for this scene, so implementation details remain open for inspection.",
+              "evidence_ids": [
+                "ev:documentation:2e9d1f4e4a",
+                "ev:documentation:75ae68ba85",
+                "ev:declared:7c7e02b1ff"
+              ],
+              "uncertainty_note": "Source excerpts unavailable within generation budget."
+            }
+          ],
+          "evidence_references": [
+            {
+              "evidence_id": "ev:documentation:2e9d1f4e4a",
+              "classification": null,
+              "note": null
+            },
+            {
+              "evidence_id": "ev:documentation:75ae68ba85",
+              "classification": null,
+              "note": null
+            },
+            {
+              "evidence_id": "ev:declared:7c7e02b1ff",
+              "classification": null,
+              "note": null
+            }
+          ],
+          "visual_elements": [
+            {
+              "element_id": "ch_2_source_walkthrough_s1_title",
+              "element_type": "title",
+              "content": "Inside Flask application",
+              "target_ref": null,
+              "properties": {}
+            }
+          ],
+          "character": {
+            "position": "left",
+            "action": "explain",
+            "target_element_id": "ch_2_source_walkthrough_s1_title",
+            "expression": null
+          },
+          "animation_cues": [],
+          "component_ids": [
+            "comp:flask_application",
+            "comp:application_logging",
+            "comp:application_scaffold",
+            "comp:application_setup"
+          ],
+          "asset_requests": [],
+          "duration_seconds": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "ch_3_interactions",
+      "order": 3,
+      "title": "How Flask application Connects",
+      "learning_objective": "Trace neighboring components and open implementation questions.",
+      "explanation_scope": "Incoming and outgoing connections plus unresolved items.",
+      "component_ids": [
+        "comp:flask_application",
+        "comp:application_logging"
+      ],
+      "required_evidence_ids": [
+        "ev:documentation:2e9d1f4e4a",
+        "ev:documentation:75ae68ba85",
+        "ev:declared:7c7e02b1ff"
+      ],
+      "suggested_templates": [
+        "user_flow",
+        "mascot_outro"
+      ],
+      "scenes": [
+        {
+          "scene_id": "ch_3_interactions_s1",
+          "chapter_id": "ch_3_interactions",
+          "template": "user_flow",
+          "title": "How Flask application Connects",
+          "narration": [
+            {
+              "segment_id": "ch_3_interactions_s1_seg_0",
+              "text": "Following the primary flow, execution moves across Flask application to Application logging to Application scaffold.",
+              "evidence_ids": [
+                "ev:documentation:2e9d1f4e4a",
+                "ev:documentation:75ae68ba85",
+                "ev:declared:7c7e02b1ff"
+              ],
+              "uncertainty_note": null
+            }
+          ],
+          "evidence_references": [
+            {
+              "evidence_id": "ev:documentation:2e9d1f4e4a",
+              "classification": null,
+              "note": null
+            },
+            {
+              "evidence_id": "ev:documentation:75ae68ba85",
+              "classification": null,
+              "note": null
+            },
+            {
+              "evidence_id": "ev:declared:7c7e02b1ff",
+              "classification": null,
+              "note": null
+            }
+          ],
+          "visual_elements": [
+            {
+              "element_id": "ch_3_interactions_s1_title",
+              "element_type": "title",
+              "content": "How Flask application Connects",
+              "target_ref": null,
+              "properties": {}
+            }
+          ],
+          "character": {
+            "position": "left",
+            "action": "explain",
+            "target_element_id": "ch_3_interactions_s1_title",
+            "expression": null
+          },
+          "animation_cues": [
+            {
+              "cue_id": "ch_3_interactions_s1_cue_1",
+              "action": "point",
+              "target_id": "ch_3_interactions_s1_title",
+              "trigger_phrase": "primary flow",
+              "occurrence_index": 0,
+              "scene_event": null,
+              "duration_hint_ms": null
+            }
+          ],
+          "component_ids": [
+            "comp:flask_application",
+            "comp:application_logging",
+            "comp:application_scaffold",
+            "comp:application_setup"
+          ],
+          "asset_requests": [],
+          "duration_seconds": null
+        },
+        {
+          "scene_id": "ch_3_interactions_s2",
+          "chapter_id": "ch_3_interactions",
+          "template": "mascot_outro",
+          "title": "How Flask application Connects",
+          "narration": [
+            {
+              "segment_id": "ch_3_interactions_s2_seg_0",
+              "text": "That wraps up our evidence-grounded overview of pallets/flask. Any unverified claims and missing assets remain flagged for follow-up.",
+              "evidence_ids": [
+                "ev:documentation:2e9d1f4e4a",
+                "ev:documentation:75ae68ba85",
+                "ev:declared:7c7e02b1ff"
+              ],
+              "uncertainty_note": null
+            }
+          ],
+          "evidence_references": [
+            {
+              "evidence_id": "ev:documentation:2e9d1f4e4a",
+              "classification": null,
+              "note": null
+            },
+            {
+              "evidence_id": "ev:documentation:75ae68ba85",
+              "classification": null,
+              "note": null
+            },
+            {
+              "evidence_id": "ev:declared:7c7e02b1ff",
+              "classification": null,
+              "note": null
+            }
+          ],
+          "visual_elements": [
+            {
+              "element_id": "ch_3_interactions_s2_title",
+              "element_type": "title",
+              "content": "How Flask application Connects",
+              "target_ref": null,
+              "properties": {}
+            }
+          ],
+          "character": {
+            "position": "right",
+            "action": "exit",
+            "target_element_id": "ch_3_interactions_s2_title",
+            "expression": null
+          },
+          "animation_cues": [
+            {
+              "cue_id": "ch_3_interactions_s2_cue_1",
+              "action": "transition",
+              "target_id": "ch_3_interactions_s2_title",
+              "trigger_phrase": null,
+              "occurrence_index": 0,
+              "scene_event": "scene_end",
+              "duration_hint_ms": null
+            }
+          ],
+          "component_ids": [
+            "comp:flask_application",
+            "comp:application_logging",
+            "comp:application_scaffold",
+            "comp:application_setup"
+          ],
+          "asset_requests": [],
+          "duration_seconds": null
+        }
+      ]
+    }
+  ],
+  "unresolved_questions": [
+    "The hosted GitDiagram artifact does not report a commit SHA; verify whether its components match the indexed commit."
+  ],
+  "unresolved_assets": [],
+  "limitations": [
+    "Ignored 20 Mermaid click directive(s) as untrusted input.",
+    "Hosted GitDiagram artifact does not report a source commit SHA; version match against the indexed commit is unknown.",
+    "12 component source reference(s) could not be verified against the indexed file tree.",
+    "Source file retrieval incomplete: GitHub API rate limit exceeded (reset=1798487170). Set GITHUB_TOKEN to increase rate limits.",
+    "Generated using the deterministic MOCK provider (is_mock=true); no real LLM was called."
+  ],
+  "evidence_ids_used": [
+    "ev:declared:7c7e02b1ff",
+    "ev:documentation:2e9d1f4e4a",
+    "ev:documentation:75ae68ba85"
+  ],
+  "total_duration_seconds": null,
+  "created_at": "2026-12-28T19:06:58.935621Z"
+}

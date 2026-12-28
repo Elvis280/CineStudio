@@ -1,0 +1,87 @@
+# RepoSketch Multi-Provider LLM Routing Configuration
+# API keys are NEVER stored here — only environment variable names.
+
+providers:
+  groq:
+    enabled: true
+    adapter: groq
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+    model: openai/gpt-oss-20b
+    timeout_seconds: 60
+    max_retries: 2
+    max_requests_per_minute: 30
+    max_tokens_per_minute: 8000
+    max_tokens_per_generation: 20000
+    capabilities:
+      json_object_mode: true
+      json_schema_mode: true
+      strict_schema_support: true
+      max_context_tokens: 131072
+      max_completion_tokens: 8192
+      supports_reasoning_effort: true
+      reports_token_usage: true
+      reasoning_included_in_total: true
+
+  gemini:
+    enabled: true
+    adapter: gemini
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    api_key_env: GEMINI_API_KEY
+    model_env: GEMINI_MODEL
+    model: gemini-2.5-flash
+    timeout_seconds: 60
+    max_retries: 2
+    max_requests_per_minute: 15
+    max_tokens_per_minute: 250000
+    max_tokens_per_generation: 40000
+    capabilities:
+      json_object_mode: true
+      json_schema_mode: true
+      strict_schema_support: false
+      max_context_tokens: 1048576
+      max_completion_tokens: 8192
+      supports_reasoning_effort: false
+      reports_token_usage: true
+      reasoning_included_in_total: true
+
+  local_openai:
+    enabled: false
+    adapter: openai_compatible
+    base_url: http://localhost:11434/v1
+    api_key_env: LLM_API_KEY
+    model_env: LLM_MODEL
+    model: ""
+    timeout_seconds: 120
+    max_retries: 2
+    max_requests_per_minute: 60
+    max_tokens_per_minute: 100000
+    max_tokens_per_generation: 50000
+    capabilities:
+      json_object_mode: true
+      json_schema_mode: false
+      strict_schema_support: false
+      max_context_tokens: 16384
+      max_completion_tokens: 4096
+      supports_reasoning_effort: false
+      reports_token_usage: true
+      reasoning_included_in_total: true
+
+routing:
+  chapter_planning:
+    primary: groq
+    fallbacks:
+      - gemini
+  scriptwriting:
+    primary: gemini
+    fallbacks:
+      - groq
+  visual_direction:
+    primary: groq
+    fallbacks:
+      - gemini
+
+budgets:
+  max_total_tokens_per_generation: 60000
+  max_llm_calls_per_generation: 25
+  max_generation_seconds: 180

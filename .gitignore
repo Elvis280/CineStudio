@@ -23,9 +23,14 @@ build/
 data/*.db
 data/*.db-shm
 data/*.db-wal
+data/*.sqlite
+data/*.sqlite3
 outputs/
 renderer/.hyperframes/
 renderer/*.mp4
+htmlcov/
+.coverage
+tmp/
 *.log
 
 # Node

@@ -80,6 +80,17 @@ class EvidenceClassification(str, Enum):
     DETECTED_LANGUAGE = "detected_language"
 
 
+class TechnologyContext(str, Enum):
+    """Contextual role of a detected technology based on its source path and manifest section."""
+
+    CORE_RUNTIME = "core_runtime"
+    DEVELOPMENT = "development"
+    TESTING = "testing"
+    EXAMPLE_OR_DEMO = "example_or_demo"
+    DOCUMENTATION = "documentation"
+    BUILD_OR_DEPLOYMENT = "build_or_deployment"
+
+
 class Technology(BaseModel):
     """Deterministically detected technology with source evidence."""
 
@@ -90,6 +101,7 @@ class Technology(BaseModel):
     evidence: str
     confidence: float = Field(..., ge=0.0, le=1.0)
     evidence_classification: EvidenceClassification = EvidenceClassification.DECLARED_DEPENDENCY
+    context: TechnologyContext = TechnologyContext.CORE_RUNTIME
 
 
 class RepositoryProfile(BaseModel):

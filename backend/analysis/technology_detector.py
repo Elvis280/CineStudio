@@ -12,7 +12,7 @@ from typing import Any
 
 import yaml
 
-from backend.models.repository import EvidenceClassification, Technology
+from backend.models.repository import EvidenceClassification, Technology, TechnologyContext
 
 # Mapping of normalized package identifier -> (Display Name, Category)
 _PYTHON_PACKAGES: dict[str, tuple[str, str]] = {
@@ -854,20 +854,102 @@ _CLASSIFICATION_PRIORITY = {
     EvidenceClassification.DECLARED_DEPENDENCY: 1,
 }
 
+_CONTEXT_PRIORITY = {
+    TechnologyContext.CORE_RUNTIME: 6,
+    TechnologyContext.BUILD_OR_DEPLOYMENT: 5,
+    TechnologyContext.TESTING: 4,
+    TechnologyContext.DEVELOPMENT: 3,
+    TechnologyContext.DOCUMENTATION: 2,
+    TechnologyContext.EXAMPLE_OR_DEMO: 1,
+}
+
+
+def classify_technology_context(tech: Technology) -> TechnologyContext:
+    """Infer the contextual role of a technology strictly from source path, category, and evidence."""
+    src_lower = tech.source_file.replace("\\", "/").lower()
+    parts = [p for p in PurePosixPath(src_lower).parts]
+    ev_lower = tech.evidence.lower()
+
+    # Path-based context takes highest precedence for isolated subtrees (examples, docs, tests).
+    if any(p in {"example", "examples", "demo", "demos", "sample", "samples", "sandbox", "tutorial", "tutorials"} for p in parts[:-1]):
+        return TechnologyContext.EXAMPLE_OR_DEMO
+    if any(p in {"doc", "docs", "documentation", "site"} for p in parts[:-1]):
+        return TechnologyContext.DOCUMENTATION
+    if any(p in {"test", "tests", "__tests__", "spec", "specs", "e2e"} for p in parts[:-1]):
+        return TechnologyContext.TESTING
+
+    # Testing dependencies
+    name_lower = PurePosixPath(src_lower).name
+    if (
+        tech.category == "testing"
+        or "optional-dependencies.test" in ev_lower
+        or "optional-dependencies.tests" in ev_lower
+        or "optional-dependencies.testing" in ev_lower
+        or "requirements-test" in name_lower
+        or "requirements_test" in name_lower
+    ):
+        return TechnologyContext.TESTING
+
+    # Development dependencies
+    if (
+        "devdependencies" in ev_lower
+        or "dev-dependencies" in ev_lower
+        or "optional-dependencies.dev" in ev_lower
+        or "optional-dependencies.lint" in ev_lower
+        or "optional-dependencies.typing" in ev_lower
+        or "requirements-dev" in name_lower
+        or "requirements_dev" in name_lower
+    ):
+        return TechnologyContext.DEVELOPMENT
+
+    # Documentation tooling
+    if (
+        "optional-dependencies.doc" in ev_lower
+        or "optional-dependencies.docs" in ev_lower
+        or "requirements-doc" in name_lower
+        or "requirements_doc" in name_lower
+    ):
+        return TechnologyContext.DOCUMENTATION
+
+    # Build / deployment / container / CI infrastructure
+    if (
+        name_lower == "dockerfile"
+        or name_lower.startswith("dockerfile.")
+        or name_lower.endswith(".dockerfile")
+        or name_lower in {"docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"}
+        or src_lower.startswith(".github/workflows/")
+        or "build-system.requires" in ev_lower
+        or "build-dependencies" in ev_lower
+        or tech.category in {"build_tool", "infrastructure"}
+    ):
+        return TechnologyContext.BUILD_OR_DEPLOYMENT
+
+    return TechnologyContext.CORE_RUNTIME
+
 
 def _deduplicate_technologies(items: list[Technology]) -> list[Technology]:
-    """Deduplicate by (name.lower(), category), keeping the strongest evidence."""
+    """Deduplicate by (name.lower(), category), keeping the strongest context and evidence."""
     best: dict[tuple[str, str], Technology] = {}
-    for item in items:
+    for raw_item in items:
+        item = raw_item.model_copy(update={"context": classify_technology_context(raw_item)})
         key = (item.name.lower(), item.category)
         existing = best.get(key)
         if existing is None:
             best[key] = item
             continue
-        new_rank = (_CLASSIFICATION_PRIORITY[item.evidence_classification], item.confidence, bool(item.version))
-        old_rank = (_CLASSIFICATION_PRIORITY[existing.evidence_classification], existing.confidence, bool(existing.version))
+        new_rank = (
+            _CONTEXT_PRIORITY[item.context],
+            _CLASSIFICATION_PRIORITY[item.evidence_classification],
+            item.confidence,
+            bool(item.version),
+        )
+        old_rank = (
+            _CONTEXT_PRIORITY[existing.context],
+            _CLASSIFICATION_PRIORITY[existing.evidence_classification],
+            existing.confidence,
+            bool(existing.version),
+        )
         if new_rank > old_rank:
-            # Preserve version if the stronger record lacks one
             if item.version is None and existing.version is not None:
                 item = item.model_copy(update={"version": existing.version})
             best[key] = item

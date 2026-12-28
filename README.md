@@ -1,21 +1,14 @@
-# RepoSketch — Repository Ingestion Backend (Milestone 1)
+# RepoSketch — Backend API (Milestones 1–3)
 
-RepoSketch converts public GitHub repositories into narrated educational videos. **Milestone 1** implements the repository ingestion, file indexing, deterministic technology detection, and SQLite persistence backend using FastAPI.
+RepoSketch converts public GitHub repositories into narrated educational videos.
 
-> Video generation, frontend UI, and LLM integration are intentionally deferred to later milestones.
+- **Milestone 1:** Repository ingestion, file filtering, deterministic technology detection, and SQLite persistence.
+- **Milestone 2:** Verified GitDiagram integration (MCP + Markdown fallback), manual architecture import, contextual technology classification, and persistent NetworkX knowledge graph.
+- **Milestone 3:** Evidence-grounded storytelling and validated storyboard JSON generation (`OVERVIEW` and `COMPONENT_DEEP_DIVE`).
 
-## Features
-
-- **Strict GitHub URL validation & normalization** (`https://github.com/<owner>/<repo>`, trailing slashes, `.git` suffixes; rejects unsupported hosts, credentials, query strings, and non-repo paths).
-- **Async GitHub REST API client** (`httpx`) pinned to the resolved commit SHA with optional `GITHUB_TOKEN`, request timeouts, bounded retries, rate-limit handling, and bounded subtree traversal for truncated trees.
-- **File filtering & download budgets** excluding `node_modules`, `.git`, virtualenvs, build/dist artifacts, lockfiles, binaries, minified assets, and datasets/model weights while retaining manifests, configs, READMEs, entrypoints, and source metadata.
-- **Deterministic technology detection** without LLM calls using `json`, `tomllib`, `PyYAML`, `xml.etree.ElementTree`, and Python `ast` across `package.json`, `requirements*.txt`, `pyproject.toml`, `Dockerfile`, `docker-compose.yml`, `Cargo.toml`, `go.mod`, and `pom.xml`. Distinguishes declared dependencies from confirmed usage and configured infrastructure.
-- **Idempotent SQLite storage** keyed by repository identity and commit SHA so unchanged repositories reuse cached profiles.
-- **FastAPI REST API** with clean HTTP status codes (`400`, `404`, `429`, `502`).
+> Actual video rendering, narration audio synthesis, mascot animation, Playwright capture, and frontend UI are deferred to later milestones.
 
 ## Setup
-
-### 1. Create/activate virtual environment and install dependencies
 
 ```powershell
 python -m venv .venv
@@ -23,79 +16,66 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-### 2. Configure environment variables
-
-Copy `.env.example` to `.env` and optionally set `GITHUB_TOKEN` to raise GitHub API rate limits:
+Copy `.env.example` to `.env`. By default `LLM_PROVIDER=disabled` so no paid model is used implicitly:
 
 ```env
 GITHUB_TOKEN=
 DATABASE_PATH=data/reposketch.db
-MAX_INDEX_FILES=50000
-MAX_FILE_SIZE_BYTES=262144
-MAX_TOTAL_DOWNLOAD_BYTES=10485760
+LLM_PROVIDER=disabled   # mock | openai_compatible | disabled
+LLM_BASE_URL=
+LLM_API_KEY=
+LLM_MODEL=
+LLM_TIMEOUT_SECONDS=60
+MAX_CONTEXT_TOKENS=12000
+MAX_SOURCE_FILES_PER_GENERATION=8
+MAX_LLM_CALLS_PER_GENERATION=20
+MAX_GENERATION_SECONDS=180
 ```
 
-These limits are configurable safeguards, not guarantees of complete indexing for very large repositories.
-
-### 3. Run the server
+Run the server:
 
 ```powershell
 uvicorn backend.main:app --reload
 ```
 
-Interactive OpenAPI docs are available at `http://127.0.0.1:8000/docs`.
+## API Endpoints
 
-## API Usage
+### Ingestion & Architecture (Milestones 1–2)
+- `GET /health`
+- `POST /api/repositories/index`
+- `GET /api/repositories/{owner}/{repo}`
+- `GET /api/repositories/{owner}/{repo}/technologies`
+- `POST /api/repositories/{owner}/{repo}/architecture`
+- `GET /api/repositories/{owner}/{repo}/architecture`
+- `POST /api/repositories/{owner}/{repo}/architecture/import`
+- `POST /api/repositories/{owner}/{repo}/graph`
+- `GET /api/repositories/{owner}/{repo}/graph`
+- `GET /api/repositories/{owner}/{repo}/components`
+- `GET /api/repositories/{owner}/{repo}/components/{component_id}`
+- `GET /api/repositories/{owner}/{repo}/components/{component_id}/graph`
 
-### Health check
-
-```bash
-curl http://127.0.0.1:8000/health
-```
-
-### Index a repository
-
-```bash
-curl -X POST http://127.0.0.1:8000/api/repositories/index \
-  -H "Content-Type: application/json" \
-  -d '{"url": "https://github.com/pallets/flask"}'
-```
-
-Pass `"force_refresh": true` to bypass the commit-SHA cache.
-
-### Retrieve cached repository profile
-
-```bash
-curl http://127.0.0.1:8000/api/repositories/pallets/flask
-```
-
-### Retrieve detected technologies
-
-```bash
-curl http://127.0.0.1:8000/api/repositories/pallets/flask/technologies
-```
-
-### Error status codes
-
-| Status | Meaning |
-| --- | --- |
-| `400` | Invalid or unsupported GitHub repository URL |
-| `404` | Repository not found on GitHub or not yet indexed |
-| `429` | GitHub API rate limit exceeded |
-| `502` | Upstream GitHub API failure or timeout |
+### Storyboards (Milestones 3 & 3.1)
+- `POST /api/repositories/{owner}/{repo}/storyboards` — `{"mode": "OVERVIEW" | "COMPONENT_DEEP_DIVE", "component_id": "...", "force_refresh": false}` (runs synchronously within configured budgets)
+- `POST /api/storyboards/{storyboard_id}/resume` — resume an interrupted or partial generation from SQLite checkpoints
+- `GET /api/repositories/{owner}/{repo}/storyboards` — list persisted generation summaries
+- `GET /api/storyboards/{storyboard_id}` — retrieve full persisted `GenerationRecord` (includes `provider_availability`, `task_routing`, `providers_used`, `token_usage`, `fallback_history`, and `resumed_from_checkpoint`)
 
 ## Testing
-
-Run the automated test suite (mocked HTTPX transport, no network required):
 
 ```powershell
 pytest -v
 ```
 
-## Known Limitations
+## Example Artifacts
 
-- Unauthenticated GitHub API requests are limited to 60 requests/hour per IP. Set `GITHUB_TOKEN` for larger or frequent indexing.
-- Very large repositories whose recursive Git tree is truncated fall back to bounded BFS subtree traversal (`max_subtree_requests=50` by default) and return `status="partial"` with explicit `limitations`.
-- Import-based confirmation (`confirmed_usage`) inspects only a bounded set of entrypoint source files (`max_source_probes=15` by default), so dependencies imported solely in deeper modules remain classified as `declared_dependency`.
-- Deployment URL candidate extraction is heuristic and checks the GitHub homepage field plus hint-matched lines in the README.
-- Sub-package manifests in monorepos (e.g. `examples/*`) are indexed alongside root manifests up to `max_manifest_downloads=40`.
+- [examples/storyboards/flask_overview_storyboard.json](examples/storyboards/flask_overview_storyboard.json) — sample `OVERVIEW` storyboard (mock LLM + live GitDiagram MCP)
+- [examples/storyboards/flask_component_storyboard.json](examples/storyboards/flask_component_storyboard.json) — sample `COMPONENT_DEEP_DIVE` storyboard (`comp:flask_application`)
+
+## Documentation
+
+- [docs/storytelling-engine.md](docs/storytelling-engine.md)
+- [docs/storyboard-schema.md](docs/storyboard-schema.md)
+- [docs/evidence-and-grounding.md](docs/evidence-and-grounding.md)
+- [docs/gitdiagram-integration.md](docs/gitdiagram-integration.md)
+- [docs/knowledge-graph.md](docs/knowledge-graph.md)
+- [docs/architecture.md](docs/architecture.md)
