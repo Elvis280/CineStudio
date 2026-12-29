@@ -76,6 +76,27 @@ class Settings:
     max_generation_seconds: float = 180.0
     max_total_tokens_per_generation: int = 60_000
 
+    # Milestone 5: Audio Synthesis & Synchronization settings
+    audio_provider: str = "edge_tts"  # edge_tts | disabled
+    tts_voice: str = "en-AU-WilliamMultilingualNeural"
+    tts_rate: str = "+0%"
+    tts_pitch: str = "+0Hz"
+    tts_volume: str = "+0%"
+    tts_timeout_seconds: float = 45.0
+    tts_max_retries: int = 2
+    audio_cache_dir: Path = Path("data/audio_cache")
+    scene_intro_padding_seconds: float = 0.45
+    scene_outro_padding_seconds: float = 0.65
+
+    # Milestone 7: Application Discovery & Secure Screenshot Capture settings
+    screenshot_cache_dir: Path = Path("data/screenshots")
+    screenshot_timeout_seconds: float = 20.0
+    screenshot_max_age_hours: float = 24.0
+    screenshot_max_pages: int = 3
+    # Milestone 8: Fail-closed egress policy for arbitrary user-supplied URL capture
+    allow_arbitrary_public_capture: bool = False
+    egress_proxy_verified: bool = False
+
     @property
     def is_github_authenticated(self) -> bool:
         return bool(self.github_token and self.github_token.strip())
@@ -162,4 +183,20 @@ def get_settings() -> Settings:
         max_llm_calls_per_generation=_parse_int_env("MAX_LLM_CALLS_PER_GENERATION", 20, minimum=1),
         max_generation_seconds=_parse_float_env("MAX_GENERATION_SECONDS", 180.0, minimum=5.0),
         max_total_tokens_per_generation=_parse_int_env("MAX_TOTAL_TOKENS_PER_GENERATION", 60_000, minimum=500),
+        audio_provider=(os.getenv("AUDIO_PROVIDER", "edge_tts").strip().lower() or "edge_tts"),
+        tts_voice=(os.getenv("TTS_VOICE", "en-AU-WilliamMultilingualNeural").strip() or "en-AU-WilliamMultilingualNeural"),
+        tts_rate=(os.getenv("TTS_RATE", "+0%").strip() or "+0%"),
+        tts_pitch=(os.getenv("TTS_PITCH", "+0Hz").strip() or "+0Hz"),
+        tts_volume=(os.getenv("TTS_VOLUME", "+0%").strip() or "+0%"),
+        tts_timeout_seconds=_parse_float_env("TTS_TIMEOUT_SECONDS", 45.0, minimum=5.0),
+        tts_max_retries=_parse_int_env("TTS_MAX_RETRIES", 2, minimum=0),
+        audio_cache_dir=Path(os.getenv("AUDIO_CACHE_DIR", "data/audio_cache").strip() or "data/audio_cache"),
+        scene_intro_padding_seconds=_parse_float_env("SCENE_INTRO_PADDING_SECONDS", 0.45, minimum=0.0),
+        scene_outro_padding_seconds=_parse_float_env("SCENE_OUTRO_PADDING_SECONDS", 0.65, minimum=0.0),
+        screenshot_cache_dir=Path(os.getenv("SCREENSHOT_CACHE_DIR", "data/screenshots").strip() or "data/screenshots"),
+        screenshot_timeout_seconds=_parse_float_env("SCREENSHOT_TIMEOUT_SECONDS", 20.0, minimum=2.0),
+        screenshot_max_age_hours=_parse_float_env("SCREENSHOT_MAX_AGE_HOURS", 24.0, minimum=0.0),
+        screenshot_max_pages=_parse_int_env("SCREENSHOT_MAX_PAGES", 3, minimum=1),
+        allow_arbitrary_public_capture=os.getenv("ALLOW_ARBITRARY_PUBLIC_CAPTURE", "false").strip().lower() in {"1", "true", "yes"},
+        egress_proxy_verified=os.getenv("EGRESS_PROXY_VERIFIED", "false").strip().lower() in {"1", "true", "yes"},
     )

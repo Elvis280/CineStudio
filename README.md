@@ -1,12 +1,16 @@
-# RepoSketch — Backend API (Milestones 1–3)
+# RepoSketch
 
-RepoSketch converts public GitHub repositories into narrated educational videos.
+RepoSketch turns any public GitHub repository into a narrated, animated `1080p` educational video.
 
-- **Milestone 1:** Repository ingestion, file filtering, deterministic technology detection, and SQLite persistence.
-- **Milestone 2:** Verified GitDiagram integration (MCP + Markdown fallback), manual architecture import, contextual technology classification, and persistent NetworkX knowledge graph.
-- **Milestone 3:** Evidence-grounded storytelling and validated storyboard JSON generation (`OVERVIEW` and `COMPONENT_DEEP_DIVE`).
+Give it a repo URL and it automatically indexes the code, fetches its architecture from GitDiagram, writes a plain-English script with Groq/Gemini, synthesizes narration with Edge TTS, and renders an animated explainer with a procedural stickman host using GSAP and HyperFrames.
 
-> Actual video rendering, narration audio synthesis, mascot animation, Playwright capture, and frontend UI are deferred to later milestones.
+Each overview video follows a simple 4-part flow:
+1. **Intro & Purpose** — short hook explaining what the repo is and why it exists (with live word highlighting).
+2. **Architecture Walkthrough** — GitDiagram overview, then zooms into each group with pop-in thought-bubble cards highlighting each component and its direct connections.
+3. **Tech Stack** — core technologies used and why each was chosen.
+4. **Closing** — quick recap and sign-off.
+
+You can also open any component in the web UI to generate an on-demand **component deep dive** video. Closed captions are saved separately as `.srt` and `.vtt` files (not burned into the video).
 
 ## Setup
 
@@ -60,11 +64,37 @@ uvicorn backend.main:app --reload
 - `GET /api/repositories/{owner}/{repo}/storyboards` — list persisted generation summaries
 - `GET /api/storyboards/{storyboard_id}` — retrieve full persisted `GenerationRecord` (includes `provider_availability`, `task_routing`, `providers_used`, `token_usage`, `fallback_history`, and `resumed_from_checkpoint`)
 
+### Audio & Timeline Synchronization (Milestone 5)
+- `POST /api/storyboards/{storyboard_id}/audio` — synthesize per-scene narration with Edge TTS, cache artifacts, and compile the adaptive `VideoTimeline` (`retry_failed_only` supported)
+- `GET /api/storyboards/{storyboard_id}/audio` — inspect audio synthesis status and per-scene artifact metadata
+- `GET /api/storyboards/{storyboard_id}/timeline` — retrieve the compiled `VideoTimeline` (offsets, cues, subtitles, mouth events)
+- `GET /api/storyboards/{storyboard_id}/scenes/{scene_id}/timing` — retrieve timing and sync metadata for one scene
+
+### Application Discovery & Screenshot Capture (Milestone 7)
+- `POST /api/repositories/{owner}/{repo}/applications/discover` — discover, classify, and rank candidate URLs from repository metadata, README, and user inputs
+- `POST /api/repositories/{owner}/{repo}/screenshots/capture` — capture validated public URLs via isolated Playwright Chromium with freshness caching
+- `GET /api/repositories/{owner}/{repo}/screenshots` — list persisted screenshot artifacts
+- `GET /api/repositories/{owner}/{repo}/screenshots/{artifact_id}` — inspect one artifact and its normalized region coordinates
+- `POST /api/repositories/{owner}/{repo}/screenshots/{artifact_id}/refresh` — bypass cache and re-capture a single artifact
+
+### End-to-End Video Generation CLI & API (Milestone 9)
+```powershell
+python -m backend.cli generate-video --repo https://github.com/pallets/flask
+```
+- `POST /api/videos/jobs` · `GET /api/videos/jobs` · `GET /api/videos/jobs/{job_id}` · `GET /api/videos/jobs/{job_id}/progress`
+- `POST /api/videos/jobs/{job_id}/cancel` · `POST /api/videos/jobs/{job_id}/resume` · `GET /api/videos/jobs/{job_id}/artifacts` · `GET /api/videos/jobs/{job_id}/video`
+
 ## Testing
 
 ```powershell
-pytest -v
+# Backend Python tests (130 tests)
+pytest -q
+
+# Renderer & frontend JavaScript tests (31 tests)
+node --test renderer/tests/characterEngine.test.mjs renderer/tests/vectorMascot.test.mjs renderer/tests/visualEngine.test.mjs renderer/tests/stickmanEngine.test.mjs renderer/tests/visualQuality.test.mjs renderer/tests/shotRenderer.test.mjs frontend/tests/urlValidator.test.mjs
 ```
+
+See [docs/character-engine.md](docs/character-engine.md), [docs/audio-engine.md](docs/audio-engine.md), and [docs/timeline-synchronization.md](docs/timeline-synchronization.md).
 
 ## Example Artifacts
 
@@ -73,6 +103,24 @@ pytest -v
 
 ## Documentation
 
+- [docs/component-deep-dives.md](docs/component-deep-dives.md)
+- [docs/frontend.md](docs/frontend.md)
+- [docs/local-development.md](docs/local-development.md)
+- [docs/video-orchestration.md](docs/video-orchestration.md)
+- [docs/generation-jobs.md](docs/generation-jobs.md)
+- [docs/checkpoint-recovery.md](docs/checkpoint-recovery.md)
+- [docs/evidence-retrieval.md](docs/evidence-retrieval.md)
+- [docs/educational-quality.md](docs/educational-quality.md)
+- [docs/application-discovery.md](docs/application-discovery.md)
+- [docs/screenshot-capture.md](docs/screenshot-capture.md)
+- [docs/browser-security.md](docs/browser-security.md)
+- [docs/stickman-engine.md](docs/stickman-engine.md)
+- [docs/visual-engine.md](docs/visual-engine.md)
+- [docs/scene-templates.md](docs/scene-templates.md)
+- [docs/diagram-rendering.md](docs/diagram-rendering.md)
+- [docs/asset-registry.md](docs/asset-registry.md)
+- [docs/audio-engine.md](docs/audio-engine.md)
+- [docs/timeline-synchronization.md](docs/timeline-synchronization.md)
 - [docs/storytelling-engine.md](docs/storytelling-engine.md)
 - [docs/storyboard-schema.md](docs/storyboard-schema.md)
 - [docs/evidence-and-grounding.md](docs/evidence-and-grounding.md)

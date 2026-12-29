@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="Network">
+  <title>Network</title>
+  <line x1="60" y1="28" x2="28" y2="82" stroke="#1e2022" stroke-width="5"/>
+    <line x1="60" y1="28" x2="92" y2="82" stroke="#1e2022" stroke-width="5"/>
+    <line x1="28" y1="82" x2="92" y2="82" stroke="#1a535c" stroke-width="5"/>
+    <circle cx="60" cy="28" r="14" fill="#fef3c7" stroke="#1e2022" stroke-width="5"/>
+    <circle cx="28" cy="82" r="13" fill="#e3f1f2" stroke="#1e2022" stroke-width="5"/>
+    <circle cx="92" cy="82" r="13" fill="#fffdf5" stroke="#1e2022" stroke-width="5"/>
+</svg>

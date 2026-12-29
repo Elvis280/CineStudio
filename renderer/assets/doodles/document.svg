@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="Document">
+  <title>Document</title>
+  <path d="M26 14 h48 l20 20 v72 H26 z" fill="#fffdf5" stroke="#1e2022" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M74 14 v20 h20" fill="#fef3c7" stroke="#1e2022" stroke-width="4.5" stroke-linejoin="round"/>
+    <line x1="38" y1="52" x2="80" y2="52" stroke="#1a535c" stroke-width="4.5" stroke-linecap="round"/>
+    <line x1="38" y1="68" x2="80" y2="68" stroke="#1e2022" stroke-width="4" stroke-linecap="round"/>
+    <line x1="38" y1="84" x2="64" y2="84" stroke="#1e2022" stroke-width="4" stroke-linecap="round"/>
+</svg>

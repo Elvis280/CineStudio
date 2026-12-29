@@ -1,0 +1,190 @@
+{
+  "storyboard_id": "sb:excalidraw_excalidraw:overview:m8",
+  "identity": {
+    "owner": "excalidraw",
+    "repo": "excalidraw",
+    "canonical_url": "https://github.com/excalidraw/excalidraw"
+  },
+  "commit_sha": "live-capture",
+  "mode": "OVERVIEW",
+  "selected_component_id": null,
+  "repository_category": "web_application",
+  "title": "excalidraw/excalidraw — Web Application Overview",
+  "summary": "Browser-based collaborative whiteboard explained through live UI evidence.",
+  "provider_name": "milestone8_pipeline",
+  "model_name": "evidence_grounded_structured",
+  "is_mock": false,
+  "prompt_version": "2.0.0",
+  "architecture_artifact_id": null,
+  "architecture_version_status": "unknown",
+  "chapters": [
+    {
+      "chapter_id": "ex_ch1",
+      "order": 1,
+      "title": "Sketching Directly in the Browser",
+      "learning_objective": "Explain why excalidraw/excalidraw exists and what problem it solves for its intended users.",
+      "explanation_scope": "Web app hook",
+      "component_ids": [],
+      "required_evidence_ids": [
+        "ev:doc:excalidraw"
+      ],
+      "suggested_templates": [
+        "mascot_intro"
+      ],
+      "scenes": [
+        {
+          "scene_id": "ex_s1",
+          "chapter_id": "ex_ch1",
+          "template": "mascot_intro",
+          "title": "Why Excalidraw Exists",
+          "narration": [
+            {
+              "segment_id": "ex_n1",
+              "text": "Excalidraw is an open-source browser whiteboard that lets developers sketch hand-drawn diagrams immediately with zero login wall.",
+              "evidence_ids": [
+                "ev:doc:excalidraw"
+              ],
+              "uncertainty_note": null
+            }
+          ],
+          "evidence_references": [],
+          "visual_elements": [],
+          "character": {
+            "position": "left",
+            "action": "explain",
+            "target_element_id": null,
+            "expression": null
+          },
+          "animation_cues": [
+            {
+              "cue_id": "ex_q1",
+              "action": "enter",
+              "target_id": "mascot",
+              "trigger_phrase": null,
+              "occurrence_index": 0,
+              "scene_event": "scene_start",
+              "duration_hint_ms": null
+            }
+          ],
+          "component_ids": [],
+          "asset_requests": [],
+          "duration_seconds": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "ex_ch2",
+      "order": 2,
+      "title": "Live Interface Walkthrough",
+      "learning_objective": "Walk through the primary user-facing capabilities and interface of excalidraw/excalidraw.",
+      "explanation_scope": "Usable Playwright screenshot",
+      "component_ids": [],
+      "required_evidence_ids": [
+        "ev:shot:excalidraw"
+      ],
+      "suggested_templates": [
+        "app_screenshot"
+      ],
+      "scenes": [
+        {
+          "scene_id": "ex_s2",
+          "chapter_id": "ex_ch2",
+          "template": "app_screenshot",
+          "title": "Excalidraw Live Canvas",
+          "narration": [
+            {
+              "segment_id": "ex_n2",
+              "text": "The live capture at https://excalidraw.com/ exposes drawing controls in the top toolbar and quick actions including Live collaboration; deployment version remains unknown.",
+              "evidence_ids": [
+                "ev:shot:excalidraw"
+              ],
+              "uncertainty_note": null
+            }
+          ],
+          "evidence_references": [],
+          "visual_elements": [],
+          "character": {
+            "position": "left",
+            "action": "explain",
+            "target_element_id": null,
+            "expression": null
+          },
+          "animation_cues": [
+            {
+              "cue_id": "ex_q2",
+              "action": "highlight",
+              "target_id": "reg_button_2",
+              "trigger_phrase": "Live collaboration",
+              "occurrence_index": 0,
+              "scene_event": null,
+              "duration_hint_ms": null
+            }
+          ],
+          "component_ids": [],
+          "asset_requests": [],
+          "duration_seconds": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "ex_ch3",
+      "order": 3,
+      "title": "Summary",
+      "learning_objective": "Wrap up visible user workflow.",
+      "explanation_scope": "Summary",
+      "component_ids": [],
+      "required_evidence_ids": [
+        "ev:doc:excalidraw"
+      ],
+      "suggested_templates": [
+        "mascot_outro"
+      ],
+      "scenes": [
+        {
+          "scene_id": "ex_s3",
+          "chapter_id": "ex_ch3",
+          "template": "mascot_outro",
+          "title": "Fast Visual Thinking",
+          "narration": [
+            {
+              "segment_id": "ex_n3",
+              "text": "Because backend internals cannot be inferred from screenshots alone, this overview sticks strictly to visible UI evidence.",
+              "evidence_ids": [
+                "ev:doc:excalidraw"
+              ],
+              "uncertainty_note": null
+            }
+          ],
+          "evidence_references": [],
+          "visual_elements": [],
+          "character": {
+            "position": "left",
+            "action": "explain",
+            "target_element_id": null,
+            "expression": null
+          },
+          "animation_cues": [
+            {
+              "cue_id": "ex_q3",
+              "action": "exit",
+              "target_id": "mascot",
+              "trigger_phrase": null,
+              "occurrence_index": 0,
+              "scene_event": "scene_end",
+              "duration_hint_ms": null
+            }
+          ],
+          "component_ids": [],
+          "asset_requests": [],
+          "duration_seconds": null
+        }
+      ]
+    }
+  ],
+  "unresolved_questions": [],
+  "unresolved_assets": [],
+  "limitations": [],
+  "evidence_ids_used": [],
+  "total_duration_seconds": null,
+  "created_at": "2026-12-29T08:37:23.674920Z"
+}

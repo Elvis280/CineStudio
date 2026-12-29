@@ -1,0 +1,269 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+  xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+  id="visel-character-root"
+  width="800"
+  height="1200"
+  viewBox="0 0 800 1200"
+  version="1.1"
+  fill="none">
+
+  <title>VIsEl — Animation-Ready Doodle Stick-Figure Character</title>
+  <desc>Full-body hand-drawn doodle stick-figure SVG rig matching the uploaded reference: messy scribble-hatched hair, expressive oval eyes, arched eyebrow, cheerful D-smile, stick-figure body, oval mitten hands, motion burst lines, oval shoes, and pencil-hatch ground shadow. 100% native SVG paths; zero embedded rasters; Inkscape-compatible named layers.</desc>
+
+  <defs id="visel-defs">
+    <style type="text/css"><![CDATA[
+      .ink       { stroke: #1E2022; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+      .ink-body  { stroke: #1E2022; stroke-width: 17; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+      .ink-head  { stroke: #1E2022; stroke-width: 15; stroke-linecap: round; stroke-linejoin: round; fill: #FFFFFF; }
+      .ink-part  { stroke: #1E2022; stroke-width: 14; stroke-linecap: round; stroke-linejoin: round; fill: #FFFFFF; }
+      .ink-face  { stroke: #1E2022; stroke-width: 12; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+      .ink-mouth { stroke: #1E2022; stroke-width: 12; stroke-linecap: round; stroke-linejoin: round; fill: #FFFFFF; }
+      .hatch     { stroke: #222528; stroke-width: 6.2; stroke-linecap: round; fill: none; }
+      .shadow    { stroke: #6C7075; stroke-width: 8; stroke-linecap: round; fill: none; }
+    ]]></style>
+
+    <!-- Hand-drawn diagonal pencil hatching pattern for hair (universal browser + Inkscape support) -->
+    <pattern id="hair-hatch-pat" width="20" height="20" patternUnits="userSpaceOnUse" patternTransform="rotate(40)">
+      <rect width="20" height="20" fill="#FFFFFF" />
+      <path d="M-2 6 C6 5, 14 7, 22 6" stroke="#1E2022" stroke-width="6.4" stroke-linecap="round" fill="none" />
+      <path d="M-2 16 C6 15, 14 17, 22 16" stroke="#2D3033" stroke-width="3.2" stroke-linecap="round" opacity="0.65" fill="none" />
+    </pattern>
+  </defs>
+
+  <!-- ===================================================================== -->
+  <!-- LAYER 01: Pencil-Hatch Ground Shadow                                   -->
+  <!-- ===================================================================== -->
+  <g id="layer-ground-shadow" inkscape:groupmode="layer" inkscape:label="01_ground_shadow" data-pivot="400 1094">
+    <path class="shadow" opacity="0.72"
+      d="M172 1106 L224 1084
+         M206 1110 L272 1082
+         M248 1112 L322 1080
+         M296 1112 L374 1078
+         M346 1112 L422 1080
+         M398 1112 L468 1082
+         M448 1110 L516 1082
+         M496 1108 L560 1082
+         M542 1106 L598 1084
+         M582 1102 L624 1088" />
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- LAYER 02: Character Root Rig                                           -->
+  <!-- ===================================================================== -->
+  <g id="visel-rig" inkscape:groupmode="layer" inkscape:label="02_visel_rig" data-pivot="400 1088">
+
+    <!-- ================================================================= -->
+    <!-- LAYER 03: Lower Body (Stick Legs + Chunky Oval Shoes)             -->
+    <!-- Both hips share exact pivot (400, 742) with torso bottom!         -->
+    <!-- ================================================================= -->
+    <g id="rig-lower-body" inkscape:groupmode="layer" inkscape:label="03_lower_body" data-pivot="400 742">
+
+      <!-- LEFT LEG (Viewer's Left) — Hip (400, 742) -->
+      <g id="leg-left" inkscape:groupmode="layer" inkscape:label="leg_left" data-pivot="400 742">
+        <g id="leg-left-upper" inkscape:label="leg_left_upper" data-pivot="400 742">
+          <path id="thigh-left" class="ink-body" d="M400 742 L352 902" />
+        </g>
+        <!-- Knee pivot (352, 902) -->
+        <g id="leg-left-knee" inkscape:label="leg_left_knee" data-pivot="352 902">
+          <g id="leg-left-lower" inkscape:label="leg_left_lower" data-pivot="352 902">
+            <path id="shin-left" class="ink-body" d="M352 902 L304 1054" />
+          </g>
+          <!-- Ankle pivot (304, 1054) -->
+          <g id="leg-left-ankle" inkscape:label="leg_left_ankle" data-pivot="304 1054">
+            <g id="shoe-left" inkscape:label="shoe_left" data-pivot="304 1054">
+              <ellipse cx="272" cy="1064" rx="58" ry="30" transform="rotate(-10 272 1064)" class="ink-part" />
+            </g>
+          </g>
+        </g>
+      </g>
+
+      <!-- RIGHT LEG (Viewer's Right) — Hip (400, 742) -->
+      <g id="leg-right" inkscape:groupmode="layer" inkscape:label="leg_right" data-pivot="400 742">
+        <g id="leg-right-upper" inkscape:label="leg_right_upper" data-pivot="400 742">
+          <path id="thigh-right" class="ink-body" d="M400 742 L446 902" />
+        </g>
+        <!-- Knee pivot (446, 902) -->
+        <g id="leg-right-knee" inkscape:label="leg_right_knee" data-pivot="446 902">
+          <g id="leg-right-lower" inkscape:label="leg_right_lower" data-pivot="446 902">
+            <path id="shin-right" class="ink-body" d="M446 902 L488 1054" />
+          </g>
+          <!-- Ankle pivot (488, 1054) -->
+          <g id="leg-right-ankle" inkscape:label="leg_right_ankle" data-pivot="488 1054">
+            <g id="shoe-right" inkscape:label="shoe_right" data-pivot="488 1054">
+              <ellipse cx="520" cy="1064" rx="58" ry="30" transform="rotate(8 520 1064)" class="ink-part" />
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+
+    <!-- ================================================================= -->
+    <!-- LAYER 04: Upper Body (Spine Torso, Stick Arms, Head)              -->
+    <!-- ================================================================= -->
+    <g id="rig-upper-body" inkscape:groupmode="layer" inkscape:label="04_upper_body" data-pivot="400 742">
+
+      <!-- Torso / Spine — exact endpoints hip (400, 742) to neck (400, 488) -->
+      <g id="torso" inkscape:groupmode="layer" inkscape:label="torso" data-pivot="400 742">
+        <path id="torso-spine" class="ink-body" d="M400 742 C398 662, 398 584, 400 488" />
+      </g>
+
+      <!-- LEFT ARM (Viewer's Left) — Shoulder (400, 506) -->
+      <g id="arm-left" inkscape:groupmode="layer" inkscape:label="arm_left" data-pivot="400 506">
+        <g id="arm-left-upper" inkscape:label="arm_left_upper" data-pivot="400 506">
+          <path id="upper-arm-left" class="ink-body" d="M400 506 L326 616" />
+        </g>
+        <!-- Elbow pivot (326, 616) -->
+        <g id="arm-left-elbow" inkscape:label="arm_left_elbow" data-pivot="326 616">
+          <g id="arm-left-forearm" inkscape:label="arm_left_forearm" data-pivot="326 616">
+            <path id="forearm-left" class="ink-body" d="M326 616 L258 726" />
+          </g>
+          <!-- Wrist pivot (258, 726) -->
+          <g id="arm-left-wrist" inkscape:label="arm_left_wrist" data-pivot="258 726">
+            <g id="hand-left" inkscape:label="hand_left" data-pivot="258 726">
+              <ellipse cx="242" cy="756" rx="30" ry="38" transform="rotate(28 242 756)" class="ink-part" />
+            </g>
+          </g>
+        </g>
+      </g>
+
+      <!-- RIGHT ARM (Viewer's Right — signature waving pose!) — Shoulder (400, 506) -->
+      <g id="arm-right" inkscape:groupmode="layer" inkscape:label="arm_right" data-pivot="400 506">
+        <g id="arm-right-upper" inkscape:label="arm_right_upper" data-pivot="400 506">
+          <path id="upper-arm-right" class="ink-body" d="M400 506 L508 594" />
+        </g>
+        <!-- Elbow pivot (508, 594) -->
+        <g id="arm-right-elbow" inkscape:label="arm_right_elbow" data-pivot="508 594">
+          <g id="arm-right-forearm" inkscape:label="arm_right_forearm" data-pivot="508 594">
+            <path id="forearm-right" class="ink-body" d="M508 594 L590 486" />
+          </g>
+          <!-- Wrist pivot (590, 486) -->
+          <g id="arm-right-wrist" inkscape:label="arm_right_wrist" data-pivot="590 486">
+            <g id="hand-right" inkscape:label="hand_right" data-pivot="590 486">
+              <ellipse cx="608" cy="462" rx="36" ry="30" transform="rotate(-38 608 462)" class="ink-part" />
+            </g>
+            <!-- Signature hand-drawn motion burst lines -->
+            <g id="action-lines" inkscape:label="action_lines" data-pivot="626 424" opacity="1">
+              <path class="ink-face" d="M624 388 L646 346" />
+              <path class="ink-face" d="M652 406 L690 380" />
+              <path class="ink-face" d="M668 434 L708 428" />
+            </g>
+          </g>
+        </g>
+      </g>
+
+      <!-- =============================================================== -->
+      <!-- LAYER 05: Head Rig — Neck pivot (400, 488)                      -->
+      <!-- =============================================================== -->
+      <g id="rig-head" inkscape:groupmode="layer" inkscape:label="05_head_rig" data-pivot="400 488">
+
+        <!-- Ears (drawn behind head circle so inner join is automatic) -->
+        <g id="ear-left" inkscape:label="ear_left" data-pivot="272 372">
+          <circle cx="268" cy="376" r="34" class="ink-head" />
+        </g>
+        <g id="ear-right" inkscape:label="ear_right" data-pivot="528 360">
+          <circle cx="530" cy="364" r="32" class="ink-head" />
+        </g>
+
+        <!-- Head circle (clean warm white doodle face) -->
+        <g id="head-base" inkscape:label="head_base">
+          <circle id="head-circle" cx="400" cy="355" r="134" class="ink-head" />
+        </g>
+
+        <!-- Messy Hand-Drawn Scribble-Hatched Hair -->
+        <g id="hair-front" inkscape:label="hair_front">
+          <!-- White mask along upper forehead so head-circle top arc stays hidden behind bangs -->
+          <path fill="#FFFFFF" stroke="none" d="M350 202 C382 192, 424 192, 454 218 L452 248 C418 230, 382 228, 350 240 Z" />
+
+          <!-- Diagonal pencil cross-hatch fill + bold hand-drawn contour -->
+          <path id="hair-shape" fill="url(#hair-hatch-pat)" stroke="#1E2022" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"
+            d="M276 346
+               C258 332, 232 320, 218 294
+               C236 290, 248 286, 258 278
+               C224 282, 198 274, 184 258
+               C204 244, 222 232, 236 218
+               C204 222, 180 214, 168 198
+               C196 184, 226 176, 252 178
+               C228 158, 222 132, 230 112
+               C256 128, 286 132, 316 118
+               C330 96, 366 86, 404 94
+               C428 100, 444 114, 452 128
+               C452 112, 446 98, 438 90
+               C466 88, 492 102, 502 126
+               C514 116, 526 114, 536 122
+               C532 138, 524 152, 514 162
+               C546 154, 574 170, 580 198
+               C564 196, 548 194, 536 196
+               C558 214, 566 242, 558 274
+               C546 294, 534 316, 526 338
+               C516 294, 490 250, 456 226
+               C434 212, 412 204, 396 202
+               C382 224, 358 242, 330 252
+               C320 238, 326 220, 338 206
+               C312 228, 290 264, 282 308
+               C278 322, 276 334, 276 346 Z" />
+        </g>
+
+        <!-- EYES (Open ovals + closed blink curves) -->
+        <g id="eyes" inkscape:label="eyes">
+          <g id="eyes-open" inkscape:label="eyes_open" opacity="1">
+            <g id="pupil-left" inkscape:label="pupil_left" data-pivot="366 344">
+              <ellipse cx="366" cy="344" rx="14" ry="25" fill="#1E2022" />
+            </g>
+            <g id="pupil-right" inkscape:label="pupil_right" data-pivot="446 344">
+              <ellipse cx="446" cy="344" rx="14" ry="25" fill="#1E2022" />
+            </g>
+          </g>
+          <g id="eyes-closed" inkscape:label="eyes_closed" opacity="0">
+            <path class="ink-face" d="M344 352 C358 366, 376 366, 388 352" />
+            <path class="ink-face" d="M424 352 C438 366, 456 366, 468 352" />
+          </g>
+        </g>
+
+        <!-- EYEBROWS (Reference features single playful raised right brow!) -->
+        <g id="eyebrows" inkscape:label="eyebrows">
+          <g id="brows-neutral" inkscape:label="brows_neutral" opacity="1">
+            <path id="brow-right" class="ink-face" d="M424 294 C442 280, 462 284, 474 298" />
+          </g>
+          <g id="brows-raised" inkscape:label="brows_raised" opacity="0">
+            <path class="ink-face" d="M342 292 C358 276, 378 276, 390 290" />
+            <path class="ink-face" d="M422 284 C440 268, 462 272, 474 286" />
+          </g>
+          <g id="brows-thinking" inkscape:label="brows_thinking" opacity="0">
+            <path class="ink-face" d="M344 304 C360 298, 378 300, 392 310" />
+            <path class="ink-face" d="M424 286 C442 272, 464 274, 478 288" />
+          </g>
+        </g>
+
+        <!-- MOUTH SHAPES (Aligned at 404, 416) -->
+        <g id="mouths" inkscape:label="mouths" data-pivot="404 416">
+          <!-- 1. Signature D-shaped open happy smile (default visible) -->
+          <g id="mouth-smile" inkscape:label="mouth_smile" opacity="1">
+            <path class="ink-mouth"
+              d="M364 402 L446 402 C442 442, 424 456, 405 456 C386 456, 368 442, 364 402 Z" />
+          </g>
+          <!-- 2. Neutral closed line -->
+          <g id="mouth-neutral" inkscape:label="mouth_neutral" opacity="0">
+            <path class="ink-face" d="M376 420 L432 420" />
+          </g>
+          <!-- 3. Gentle curved smile -->
+          <g id="mouth-closed-smile" inkscape:label="mouth_closed_smile" opacity="0">
+            <path class="ink-face" d="M370 410 C390 436, 418 436, 438 410" />
+          </g>
+          <!-- 4. Wide-open laughing -->
+          <g id="mouth-wide-open" inkscape:label="mouth_wide_open" opacity="0">
+            <path class="ink-mouth"
+              d="M356 396 L454 396 C450 450, 428 468, 405 468 C382 468, 360 450, 356 396 Z" />
+          </g>
+          <!-- 5. Talking rounded "O" -->
+          <g id="mouth-talking" inkscape:label="mouth_talking" opacity="0">
+            <ellipse cx="405" cy="422" rx="22" ry="24" class="ink-mouth" />
+          </g>
+        </g>
+
+      </g>
+    </g>
+  </g>
+</svg>

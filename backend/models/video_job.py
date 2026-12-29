@@ -1,0 +1,181 @@
+"""Typed Pydantic schemas for Milestone 9: End-to-End Video Generation Jobs & Orchestration."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class JobStatus(str, Enum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    PAUSED = "paused"
+    COMPLETED = "completed"
+    COMPLETED_WITH_WARNINGS = "completed_with_warnings"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class StageName(str, Enum):
+    REPOSITORY_INGESTION = "repository_ingestion"
+    REPOSITORY_INTELLIGENCE = "repository_intelligence"
+    EVIDENCE_RETRIEVAL = "evidence_retrieval"
+    EDUCATIONAL_PLANNING = "educational_planning"
+    CHAPTER_GENERATION = "chapter_generation"
+    QUALITY_EVALUATION = "quality_evaluation"
+    AUDIO_SYNTHESIS = "audio_synthesis"
+    TIMELINE_COMPILATION = "timeline_compilation"
+    COMPOSITION_GENERATION = "composition_generation"
+    HYPERFRAMES_RENDERING = "hyperframes_rendering"
+    FINAL_VERIFICATION = "final_verification"
+
+
+STAGE_ORDER: tuple[StageName, ...] = (
+    StageName.REPOSITORY_INGESTION,
+    StageName.REPOSITORY_INTELLIGENCE,
+    StageName.EVIDENCE_RETRIEVAL,
+    StageName.EDUCATIONAL_PLANNING,
+    StageName.CHAPTER_GENERATION,
+    StageName.QUALITY_EVALUATION,
+    StageName.AUDIO_SYNTHESIS,
+    StageName.TIMELINE_COMPILATION,
+    StageName.COMPOSITION_GENERATION,
+    StageName.HYPERFRAMES_RENDERING,
+    StageName.FINAL_VERIFICATION,
+)
+
+
+class StageStatus(str, Enum):
+    PENDING = "pending"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    COMPLETED_WITH_WARNINGS = "completed_with_warnings"
+    SKIPPED = "skipped"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class GenerationError(BaseModel):
+    stage: str
+    error_type: str
+    message: str
+    retryable: bool = False
+    occurred_at: datetime = Field(default_factory=_utc_now)
+
+
+class VideoGenerationRequest(BaseModel):
+    repository_url: str
+    video_type: str = "overview"  # overview | component_deep_dive
+    commit_sha: str | None = None
+    component_id: str | None = None
+    parent_job_id: str | None = None
+    character_style: str = "stickman"  # stickman | detailed_mascot
+    voice: str = "en-AU-WilliamMultilingualNeural"
+    strict_quality: bool = False
+    force_refresh: bool = False
+    max_revision_passes: int = Field(default=1, ge=0, le=2)
+
+
+class StageExecutionResult(BaseModel):
+    job_id: str
+    stage: StageName
+    status: StageStatus = StageStatus.PENDING
+    attempt_count: int = 0
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    input_refs: list[str] = Field(default_factory=list)
+    output_refs: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    error: str | None = None
+    metrics: dict[str, Any] = Field(default_factory=dict)
+
+
+class VideoArtifact(BaseModel):
+    name: str
+    kind: str  # mp4 | srt | vtt | json | markdown | png | html
+    relative_path: str
+    size_bytes: int = 0
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class VideoGenerationJob(BaseModel):
+    job_id: str
+    repository_url: str
+    owner: str = ""
+    repo: str = ""
+    commit_sha: str | None = None
+    video_type: str = "overview"
+    component_id: str | None = None
+    component_name: str | None = None
+    parent_job_id: str | None = None
+    generation_fingerprint: str | None = None
+    character_style: str = "stickman"
+    voice: str = "en-AU-WilliamMultilingualNeural"
+    strict_quality: bool = False
+    status: JobStatus = JobStatus.QUEUED
+    current_stage: StageName | None = None
+    output_dir: str = ""
+    warnings: list[str] = Field(default_factory=list)
+    error: GenerationError | None = None
+    locked_by: str | None = None
+    created_at: datetime = Field(default_factory=_utc_now)
+    updated_at: datetime = Field(default_factory=_utc_now)
+    completed_at: datetime | None = None
+    request: VideoGenerationRequest
+
+
+class VideoGenerationProgress(BaseModel):
+    job_id: str
+    status: JobStatus
+    current_stage: StageName | None
+    completed_stages: int
+    total_stages: int
+    percent_complete: float
+    stages: list[StageExecutionResult] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    error: GenerationError | None = None
+
+
+class GenerationManifest(BaseModel):
+    job_id: str
+    repository_url: str
+    owner: str
+    repo: str
+    commit_sha: str
+    video_type: str = "overview"
+    component_id: str | None = None
+    component_name: str | None = None
+    parent_job_id: str | None = None
+    generation_fingerprint: str | None = None
+    character_style: str
+    voice: str
+    status: JobStatus
+    provider_used: str = ""
+    model_used: str = ""
+    is_mock: bool = False
+    architecture_version_status: str = "unknown"
+    deployment_version_status: str = "unknown"
+    chapter_count: int = 0
+    scene_count: int = 0
+    narration_word_count: int = 0
+    audio_duration_seconds: float = 0.0
+    video_duration_seconds: float = 0.0
+    video_size_bytes: int = 0
+    video_resolution: str = "1920x1080"
+    video_fps: str = "30/1"
+    audio_sample_rate: str = "48000"
+    pipeline_wall_seconds: float = 0.0
+    render_seconds: float = 0.0
+    token_usage: dict[str, Any] = Field(default_factory=dict)
+    quality_summary: dict[str, Any] = Field(default_factory=dict)
+    warnings: list[str] = Field(default_factory=list)
+    artifacts: list[VideoArtifact] = Field(default_factory=list)
+    stage_timings: dict[str, float] = Field(default_factory=dict)
+    created_at: datetime = Field(default_factory=_utc_now)

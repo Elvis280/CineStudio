@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="Folder">
+  <title>Folder</title>
+  <path d="M14 34 h34 l10 12 h48 v52 H14 z" fill="#fef3c7" stroke="#1e2022" stroke-width="5" stroke-linejoin="round"/>
+    <line x1="14" y1="46" x2="106" y2="46" stroke="#1e2022" stroke-width="4"/>
+</svg>

@@ -14,6 +14,8 @@ from backend.config import Settings
 from backend.intelligence.capabilities import TaskType
 from backend.intelligence.checkpoint_manager import CheckpointManager
 from backend.intelligence.context_builder import ContextBuilder
+from backend.intelligence.learning_objectives import plan_educational_objectives, select_adaptive_chapters
+from backend.intelligence.quality_evaluator import evaluate_storyboard_quality
 from backend.intelligence.provider import (
     PROMPT_VERSION,
     LLMNotConfiguredError,
@@ -145,6 +147,28 @@ class GenerationService:
             component_id=request.component_id,
             fetch_source=True,
         )
+
+        # Milestone 8.1 production integration: explicit educational objectives & adaptive chapter selection
+        has_arch = architecture is not None and bool(architecture.components)
+        has_src = bool(context.source_files)
+        objectives = plan_educational_objectives(
+            repo_name=f"{profile.identity.owner}/{profile.identity.repo}",
+            category=context.classification.category.value,
+            has_architecture=has_arch,
+            has_source_excerpts=has_src,
+            has_usable_screenshots=False,
+        )
+        adaptive_chapters = select_adaptive_chapters(
+            category=context.classification.category.value,
+            has_architecture=has_arch,
+            has_source_excerpts=has_src,
+            has_usable_screenshots=False,
+        )
+        context.payload["educational_objectives"] = [
+            {"id": o.objective_id, "category": o.category, "statement": o.statement}
+            for o in objectives
+        ]
+        context.payload["recommended_chapter_structure"] = adaptive_chapters
 
         # Metadata descriptors (never include API keys)
         if router is not None:
@@ -522,6 +546,20 @@ class GenerationService:
             )
 
             validation = validate_storyboard(storyboard, context.evidence_registry, kg)
+            # Milestone 8.1 production integration: run educational quality evaluator (not just schema check!)
+            known_eids = {r.evidence_id for r in context.evidence_registry.records}
+            quality_report = evaluate_storyboard_quality(
+                storyboard,
+                known_evidence_ids=known_eids,
+                has_source_excerpts=bool(context.source_files),
+            )
+            if not quality_report.educationally_strong:
+                limitations.append(
+                    f"Quality evaluator flagged educational depth/grounding improvements "
+                    f"(avg_words_per_chapter={quality_report.avg_words_per_chapter}, "
+                    f"warnings={quality_report.warning_count}, "
+                    f"chapters_needing_revision={quality_report.chapters_needing_revision})."
+                )
             if not validation.is_valid:
                 status = GenerationStatus.VALIDATION_FAILED
             elif partial:

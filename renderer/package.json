@@ -7,5 +7,9 @@
     "check": "npx --yes hyperframes@0.10.80 check",
     "render": "npx --yes hyperframes@0.10.80 render",
     "share": "npx --yes hyperframes@0.10.80 share"
+  },
+  "dependencies": {
+    "roughjs": "^4.6.6",
+    "simple-icons": "^16.42.0"
   }
 }

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="Security">
+  <title>Security</title>
+  <path d="M60 14 L98 28 v28 c0 24-16 40-38 50 C38 96 22 80 22 56 V28 z" fill="#e3f1f2" stroke="#1e2022" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M44 58 l11 11 l22-24" fill="none" stroke="#1a535c" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

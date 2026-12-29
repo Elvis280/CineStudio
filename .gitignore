@@ -25,9 +25,14 @@ data/*.db-shm
 data/*.db-wal
 data/*.sqlite
 data/*.sqlite3
+data/audio_cache/
+data/source_cache/
+data/screenshots/
 outputs/
 renderer/.hyperframes/
 renderer/*.mp4
+frontend/dist/
+frontend/.vite/
 htmlcov/
 .coverage
 tmp/

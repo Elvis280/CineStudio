@@ -1,0 +1,507 @@
+{
+  "version": "1.0.0",
+  "assets": [
+    {
+      "id": "browser",
+      "label": "Browser",
+      "path": "assets/doodles/browser.svg",
+      "tags": [
+        "web",
+        "client",
+        "frontend",
+        "http",
+        "page",
+        "ui"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "highlight",
+        "zoom",
+        "dim",
+        "draw"
+      ]
+    },
+    {
+      "id": "server",
+      "label": "Server",
+      "path": "assets/doodles/server.svg",
+      "tags": [
+        "backend",
+        "host",
+        "wsgi",
+        "node",
+        "runtime"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "highlight",
+        "zoom",
+        "dim",
+        "draw"
+      ]
+    },
+    {
+      "id": "database",
+      "label": "Database",
+      "path": "assets/doodles/database.svg",
+      "tags": [
+        "db",
+        "sql",
+        "storage",
+        "sqlite",
+        "postgres",
+        "data"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "highlight",
+        "zoom",
+        "dim",
+        "draw"
+      ]
+    },
+    {
+      "id": "cloud",
+      "label": "Cloud",
+      "path": "assets/doodles/cloud.svg",
+      "tags": [
+        "saas",
+        "deploy",
+        "hosting",
+        "remote",
+        "internet"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "highlight",
+        "zoom",
+        "dim",
+        "draw"
+      ]
+    },
+    {
+      "id": "user",
+      "label": "User",
+      "path": "assets/doodles/user.svg",
+      "tags": [
+        "developer",
+        "person",
+        "actor",
+        "client"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "highlight",
+        "zoom",
+        "dim",
+        "draw"
+      ]
+    },
+    {
+      "id": "document",
+      "label": "Document",
+      "path": "assets/doodles/document.svg",
+      "tags": [
+        "doc",
+        "readme",
+        "file",
+        "page",
+        "template",
+        "markdown"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "highlight",
+        "zoom",
+        "dim",
+        "draw"
+      ]
+    },
+    {
+      "id": "folder",
+      "label": "Folder",
+      "path": "assets/doodles/folder.svg",
+      "tags": [
+        "directory",
+        "package",
+        "module",
+        "repo"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "highlight",
+        "zoom",
+        "dim",
+        "draw"
+      ]
+    },
+    {
+      "id": "code",
+      "label": "Code",
+      "path": "assets/doodles/code.svg",
+      "tags": [
+        "source",
+        "script",
+        "function",
+        "class",
+        "view"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "highlight",
+        "zoom",
+        "dim",
+        "draw"
+      ]
+    },
+    {
+      "id": "terminal",
+      "label": "Terminal",
+      "path": "assets/doodles/terminal.svg",
+      "tags": [
+        "cli",
+        "shell",
+        "command",
+        "console"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "highlight",
+        "zoom",
+        "dim",
+        "draw"
+      ]
+    },
+    {
+      "id": "ai_model",
+      "label": "AI Model",
+      "path": "assets/doodles/ai_model.svg",
+      "tags": [
+        "llm",
+        "ml",
+        "neural",
+        "model",
+        "ai"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "highlight",
+        "zoom",
+        "dim",
+        "draw"
+      ]
+    },
+    {
+      "id": "network",
+      "label": "Network",
+      "path": "assets/doodles/network.svg",
+      "tags": [
+        "graph",
+        "nodes",
+        "route",
+        "routing",
+        "mesh"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "highlight",
+        "zoom",
+        "dim",
+        "draw"
+      ]
+    },
+    {
+      "id": "api",
+      "label": "API",
+      "path": "assets/doodles/api.svg",
+      "tags": [
+        "endpoint",
+        "rest",
+        "request",
+        "response",
+        "json"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "highlight",
+        "zoom",
+        "dim",
+        "draw"
+      ]
+    },
+    {
+      "id": "security",
+      "label": "Security",
+      "path": "assets/doodles/security.svg",
+      "tags": [
+        "auth",
+        "shield",
+        "permission",
+        "guard",
+        "https"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "highlight",
+        "zoom",
+        "dim",
+        "draw"
+      ]
+    },
+    {
+      "id": "key",
+      "label": "Key",
+      "path": "assets/doodles/key.svg",
+      "tags": [
+        "token",
+        "secret",
+        "session",
+        "cookie",
+        "credential"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "highlight",
+        "zoom",
+        "dim",
+        "draw"
+      ]
+    },
+    {
+      "id": "container",
+      "label": "Container",
+      "path": "assets/doodles/container.svg",
+      "tags": [
+        "docker",
+        "box",
+        "service",
+        "pod",
+        "package"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "highlight",
+        "zoom",
+        "dim",
+        "draw"
+      ]
+    },
+    {
+      "id": "search",
+      "label": "Search",
+      "path": "assets/doodles/search.svg",
+      "tags": [
+        "query",
+        "find",
+        "lookup",
+        "filter",
+        "match"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "highlight",
+        "zoom",
+        "dim",
+        "draw"
+      ]
+    },
+    {
+      "id": "process",
+      "label": "Process",
+      "path": "assets/doodles/process.svg",
+      "tags": [
+        "gear",
+        "worker",
+        "handler",
+        "execute",
+        "run"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "highlight",
+        "zoom",
+        "dim",
+        "draw"
+      ]
+    },
+    {
+      "id": "pipeline",
+      "label": "Pipeline",
+      "path": "assets/doodles/pipeline.svg",
+      "tags": [
+        "flow",
+        "workflow",
+        "stage",
+        "step",
+        "middleware"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "highlight",
+        "zoom",
+        "dim",
+        "draw"
+      ]
+    },
+    {
+      "id": "bug",
+      "label": "Bug",
+      "path": "assets/doodles/bug.svg",
+      "tags": [
+        "error",
+        "issue",
+        "debug",
+        "exception",
+        "warning"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "highlight",
+        "zoom",
+        "dim",
+        "draw"
+      ]
+    },
+    {
+      "id": "success",
+      "label": "Success",
+      "path": "assets/doodles/success.svg",
+      "tags": [
+        "done",
+        "check",
+        "ok",
+        "complete",
+        "response"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "highlight",
+        "zoom",
+        "dim",
+        "draw"
+      ]
+    },
+    {
+      "id": "generic_fallback",
+      "label": "Component",
+      "path": "assets/doodles/generic_fallback.svg",
+      "tags": [
+        "fallback",
+        "generic",
+        "unknown"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "highlight",
+        "zoom",
+        "dim",
+        "draw"
+      ]
+    }
+  ]
+}

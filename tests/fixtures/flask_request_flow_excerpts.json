@@ -1,0 +1,79 @@
+[
+  {
+    "evidence_id": "ev:src:app:dispatch_request",
+    "file_path": "src/flask/app.py",
+    "commit_sha": "49943b5a9441",
+    "symbol": "Flask.dispatch_request",
+    "start_line": 993,
+    "end_line": 1019,
+    "full_end_line": 1021,
+    "content": "    def dispatch_request(self, ctx: AppContext) -> ft.ResponseReturnValue:\n        \"\"\"Does the request dispatching.  Matches the URL and returns the\n        return value of the view or error handler.  This does not have to\n        be a response object.  In order to convert the return value to a\n        proper response object, call :func:`make_response`.\n\n        .. versionchanged:: 3.2\n            Takes ``ctx: AppContext`` as the first parameter. The old signature\n            is deprecated and will not be supported in Flask 4.0.\n\n        .. versionchanged:: 0.7\n           This no longer does the exception handling, this code was\n           moved to the new :meth:`full_dispatch_request`.\n        \"\"\"\n        req = ctx.request\n\n        if req.routing_exception is not None:\n            self.raise_routing_exception(req)\n        rule: Rule = req.url_rule  # type: ignore[assignment]\n        # if we provide automatic options for this URL and the\n        # request came with the OPTIONS method, reply automatically\n        if (\n            getattr(rule, \"provide_automatic_options\", False)\n            and req.method == \"OPTIONS\"\n        ):\n            return self.make_default_options_response(ctx)\n        # otherwise dispatch to the handler for that endpoint",
+    "verified": true
+  },
+  {
+    "evidence_id": "ev:src:app:full_dispatch_request",
+    "file_path": "src/flask/app.py",
+    "commit_sha": "49943b5a9441",
+    "symbol": "Flask.full_dispatch_request",
+    "start_line": 1023,
+    "end_line": 1049,
+    "full_end_line": 1054,
+    "content": "    def full_dispatch_request(self, ctx: AppContext) -> Response:\n        \"\"\"Dispatches the request and on top of that performs request\n        pre and postprocessing as well as HTTP exception catching and\n        error handling.\n\n        .. versionchanged:: 3.2\n            Takes ``ctx: AppContext`` as the first parameter. The old signature\n            is deprecated and will not be supported in Flask 4.0.\n\n        .. versionadded:: 0.7\n        \"\"\"\n        if not self._got_first_request and self.should_ignore_error is not None:\n            import warnings\n\n            warnings.warn(\n                \"The 'should_ignore_error' method is deprecated and will\"\n                \" be removed in Flask 3.3. Handle errors as needed in\"\n                \" teardown handlers instead.\",\n                DeprecationWarning,\n                stacklevel=1,\n            )\n\n        self._got_first_request = True\n\n        try:\n            request_started.send(self, _async_wrapper=self.ensure_sync)\n            rv = self.preprocess_request(ctx)",
+    "verified": true
+  },
+  {
+    "evidence_id": "ev:src:app:finalize_request",
+    "file_path": "src/flask/app.py",
+    "commit_sha": "49943b5a9441",
+    "symbol": "Flask.finalize_request",
+    "start_line": 1056,
+    "end_line": 1082,
+    "full_end_line": 1090,
+    "content": "    def finalize_request(\n        self,\n        ctx: AppContext,\n        rv: ft.ResponseReturnValue | HTTPException,\n        from_error_handler: bool = False,\n    ) -> Response:\n        \"\"\"Given the return value from a view function this finalizes\n        the request by converting it into a response and invoking the\n        postprocessing functions.  This is invoked for both normal\n        request dispatching as well as error handlers.\n\n        Because this means that it might be called as a result of a\n        failure a special safe mode is available which can be enabled\n        with the `from_error_handler` flag.  If enabled, failures in\n        response processing will be logged and otherwise ignored.\n\n        .. versionchanged:: 3.2\n            Takes ``ctx: AppContext`` as the first parameter. The old signature\n            is deprecated and will not be supported in Flask 4.0.\n\n        :meta private:\n        \"\"\"\n        response = self.make_response(rv)\n        try:\n            response = self.process_response(ctx, response)\n            request_finished.send(\n                self, _async_wrapper=self.ensure_sync, response=response",
+    "verified": true
+  },
+  {
+    "evidence_id": "ev:src:app:make_response",
+    "file_path": "src/flask/app.py",
+    "commit_sha": "49943b5a9441",
+    "symbol": "Flask.make_response",
+    "start_line": 1267,
+    "end_line": 1293,
+    "full_end_line": 1407,
+    "content": "    def make_response(self, rv: ft.ResponseReturnValue) -> Response:\n        \"\"\"Convert the return value from a view function to an instance of\n        :attr:`response_class`.\n\n        :param rv: the return value from the view function. The view function\n            must return a response. Returning ``None``, or the view ending\n            without returning, is not allowed. The following types are allowed\n            for ``view_rv``:\n\n            ``str``\n                A response object is created with the string encoded to UTF-8\n                as the body.\n\n            ``bytes``\n                A response object is created with the bytes as the body.\n\n            ``dict``\n                Converted to a JSON response.\n\n            ``list``\n                Converted to a JSON response.\n\n            ``generator`` or ``iterator``\n                A generator that returns ``str`` or ``bytes`` to be\n                streamed as the response.\n\n            ``tuple``",
+    "verified": true
+  },
+  {
+    "evidence_id": "ev:src:app:wsgi_app",
+    "file_path": "src/flask/app.py",
+    "commit_sha": "49943b5a9441",
+    "symbol": "Flask.wsgi_app",
+    "start_line": 1627,
+    "end_line": 1653,
+    "full_end_line": 1677,
+    "content": "    def wsgi_app(\n        self, environ: WSGIEnvironment, start_response: StartResponse\n    ) -> cabc.Iterable[bytes]:\n        \"\"\"The actual WSGI application. This is not implemented in\n        :meth:`__call__` so that middlewares can be applied without\n        losing a reference to the app object. Instead of doing this::\n\n            app = MyMiddleware(app)\n\n        It's a better idea to do this instead::\n\n            app.wsgi_app = MyMiddleware(app.wsgi_app)\n\n        Then you still have the original application object around and\n        can continue to call methods on it.\n\n        .. versionchanged:: 0.7\n            Teardown events for the request and app contexts are called\n            even if an unhandled error occurs. Other events may not be\n            called depending on when an error occurs during dispatch.\n\n        :param environ: A WSGI environment.\n        :param start_response: A callable accepting a status code,\n            a list of headers, and an optional exception context to\n            start the response.\n        \"\"\"\n        ctx = self.request_context(environ)",
+    "verified": true
+  },
+  {
+    "evidence_id": "ev:src:app:__call__",
+    "file_path": "src/flask/app.py",
+    "commit_sha": "49943b5a9441",
+    "symbol": "Flask.__call__",
+    "start_line": 1679,
+    "end_line": 1686,
+    "full_end_line": 1686,
+    "content": "    def __call__(\n        self, environ: WSGIEnvironment, start_response: StartResponse\n    ) -> cabc.Iterable[bytes]:\n        \"\"\"The WSGI server calls the Flask application object as the\n        WSGI application. This calls :meth:`wsgi_app`, which can be\n        wrapped to apply middleware.\n        \"\"\"\n        return self.wsgi_app(environ, start_response)",
+    "verified": true
+  },
+  {
+    "evidence_id": "ev:src:templating:render_template",
+    "file_path": "src/flask/templating.py",
+    "commit_sha": "49943b5a9441",
+    "symbol": "render_template",
+    "start_line": 136,
+    "end_line": 148,
+    "full_end_line": 148,
+    "content": "def render_template(\n    template_name_or_list: str | Template | list[str | Template],\n    **context: t.Any,\n) -> str:\n    \"\"\"Render a template by name with the given context.\n\n    :param template_name_or_list: The name of the template to render. If\n        a list is given, the first name to exist will be rendered.\n    :param context: The variables to make available in the template.\n    \"\"\"\n    ctx = app_ctx._get_current_object()\n    template = ctx.app.jinja_env.get_or_select_template(template_name_or_list)\n    return _render(ctx, template, context)",
+    "verified": true
+  }
+]

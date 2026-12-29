@@ -1,0 +1,255 @@
+{
+  "version": "1.0.0",
+  "source": "simple-icons (local export, zero runtime CDN)",
+  "license": "CC0-1.0",
+  "logos": [
+    {
+      "id": "python",
+      "name": "Python",
+      "path": "assets/technology/python.svg",
+      "hex": "#3776AB",
+      "aliases": [
+        "py",
+        "python3"
+      ],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "javascript",
+      "name": "JavaScript",
+      "path": "assets/technology/javascript.svg",
+      "hex": "#F7DF1E",
+      "aliases": [
+        "js",
+        "ecmascript"
+      ],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "typescript",
+      "name": "TypeScript",
+      "path": "assets/technology/typescript.svg",
+      "hex": "#3178C6",
+      "aliases": [
+        "ts"
+      ],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "react",
+      "name": "React",
+      "path": "assets/technology/react.svg",
+      "hex": "#61DAFB",
+      "aliases": [
+        "reactjs"
+      ],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "nextjs",
+      "name": "Next.js",
+      "path": "assets/technology/nextjs.svg",
+      "hex": "#000000",
+      "aliases": [
+        "next"
+      ],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "vue",
+      "name": "Vue",
+      "path": "assets/technology/vue.svg",
+      "hex": "#4FC08D",
+      "aliases": [
+        "vuejs",
+        "vue3"
+      ],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "flask",
+      "name": "Flask",
+      "path": "assets/technology/flask.svg",
+      "hex": "#3BABC3",
+      "aliases": [],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "fastapi",
+      "name": "FastAPI",
+      "path": "assets/technology/fastapi.svg",
+      "hex": "#009688",
+      "aliases": [],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "django",
+      "name": "Django",
+      "path": "assets/technology/django.svg",
+      "hex": "#092E20",
+      "aliases": [],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "nodejs",
+      "name": "Node.js",
+      "path": "assets/technology/nodejs.svg",
+      "hex": "#5FA04E",
+      "aliases": [
+        "node"
+      ],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "express",
+      "name": "Express",
+      "path": "assets/technology/express.svg",
+      "hex": "#0A0A0A",
+      "aliases": [
+        "expressjs"
+      ],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "postgresql",
+      "name": "PostgreSQL",
+      "path": "assets/technology/postgresql.svg",
+      "hex": "#4169E1",
+      "aliases": [
+        "postgres",
+        "psql"
+      ],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "mysql",
+      "name": "MySQL",
+      "path": "assets/technology/mysql.svg",
+      "hex": "#4479A1",
+      "aliases": [],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "mongodb",
+      "name": "MongoDB",
+      "path": "assets/technology/mongodb.svg",
+      "hex": "#47A248",
+      "aliases": [
+        "mongo"
+      ],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "redis",
+      "name": "Redis",
+      "path": "assets/technology/redis.svg",
+      "hex": "#FF4438",
+      "aliases": [],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "docker",
+      "name": "Docker",
+      "path": "assets/technology/docker.svg",
+      "hex": "#6172FF",
+      "aliases": [],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "kubernetes",
+      "name": "Kubernetes",
+      "path": "assets/technology/kubernetes.svg",
+      "hex": "#326CE5",
+      "aliases": [
+        "k8s"
+      ],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "git",
+      "name": "Git",
+      "path": "assets/technology/git.svg",
+      "hex": "#F03C2E",
+      "aliases": [],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "path": "assets/technology/github.svg",
+      "hex": "#181717",
+      "aliases": [],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "pytorch",
+      "name": "PyTorch",
+      "path": "assets/technology/pytorch.svg",
+      "hex": "#EE4C2C",
+      "aliases": [
+        "torch"
+      ],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "tensorflow",
+      "name": "TensorFlow",
+      "path": "assets/technology/tensorflow.svg",
+      "hex": "#FF6F00",
+      "aliases": [
+        "tf"
+      ],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "jinja",
+      "name": "Jinja2",
+      "path": "assets/technology/jinja.svg",
+      "hex": "#7E0C1B",
+      "aliases": [
+        "jinja2"
+      ],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "click",
+      "name": "Click",
+      "path": "assets/technology/python.svg",
+      "hex": "#3776AB",
+      "aliases": [],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "celery",
+      "name": "Celery",
+      "path": "assets/technology/celery.svg",
+      "hex": "#37814A",
+      "aliases": [],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
+    }
+  ]
+}

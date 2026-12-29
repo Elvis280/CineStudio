@@ -1,0 +1,299 @@
+{
+  "storyboard_id": "sb:pallets_flask:overview:m8",
+  "identity": {
+    "owner": "pallets",
+    "repo": "flask",
+    "canonical_url": "https://github.com/pallets/flask"
+  },
+  "commit_sha": "49943b5a9441",
+  "mode": "OVERVIEW",
+  "selected_component_id": null,
+  "repository_category": "library_or_framework",
+  "title": "pallets/flask — Evidence-Grounded Overview (Milestone 8)",
+  "summary": "Why Flask keeps its core small, how WSGI requests move through Werkzeug and Jinja2, and where dispatch lives in src/flask/app.py.",
+  "provider_name": "milestone8_pipeline",
+  "model_name": "evidence_grounded_structured",
+  "is_mock": false,
+  "prompt_version": "2.0.0",
+  "architecture_artifact_id": "arch:gitdiagram_mcp:pallets/flask:49943b5a9441:a2b2f217076c",
+  "architecture_version_status": "unknown",
+  "chapters": [
+    {
+      "chapter_id": "ch1_hook",
+      "order": 1,
+      "title": "Why Flask Exists",
+      "learning_objective": "Explain why pallets/flask exists and what problem it solves for its intended users.",
+      "explanation_scope": "Hook and motivation",
+      "component_ids": [],
+      "required_evidence_ids": [
+        "ev:doc:readme"
+      ],
+      "suggested_templates": [
+        "mascot_intro"
+      ],
+      "scenes": [
+        {
+          "scene_id": "fl_s1",
+          "chapter_id": "ch1_hook",
+          "template": "mascot_intro",
+          "title": "Why Developers Reach for Flask",
+          "narration": [
+            {
+              "segment_id": "fl_n1",
+              "text": "When you want to expose a Python function over HTTP without adopting a full batteries-included monolith, Flask gives you just enough structure to move fast.",
+              "evidence_ids": [
+                "ev:doc:readme"
+              ],
+              "uncertainty_note": null
+            }
+          ],
+          "evidence_references": [],
+          "visual_elements": [],
+          "character": {
+            "position": "left",
+            "action": "explain",
+            "target_element_id": null,
+            "expression": null
+          },
+          "animation_cues": [
+            {
+              "cue_id": "fl_q1",
+              "action": "enter",
+              "target_id": "mascot",
+              "trigger_phrase": null,
+              "occurrence_index": 0,
+              "scene_event": "scene_start",
+              "duration_hint_ms": null
+            }
+          ],
+          "component_ids": [],
+          "asset_requests": [],
+          "duration_seconds": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "ch2_stack",
+      "order": 2,
+      "title": "Core Technology Roles",
+      "learning_objective": "Identify the core runtime technologies powering pallets/flask and the role each plays.",
+      "explanation_scope": "Declared core runtime dependencies vs examples",
+      "component_ids": [],
+      "required_evidence_ids": [
+        "ev:declared:pyproject"
+      ],
+      "suggested_templates": [
+        "tech_stack"
+      ],
+      "scenes": [
+        {
+          "scene_id": "fl_s2",
+          "chapter_id": "ch2_stack",
+          "template": "tech_stack",
+          "title": "Small Core, Proven Pieces",
+          "narration": [
+            {
+              "segment_id": "fl_n2",
+              "text": "Instead of reinventing HTTP parsing or HTML rendering, Flask delegates WSGI routing to Werkzeug, templates to Jinja2, and CLI commands to Click, keeping Celery isolated to optional examples.",
+              "evidence_ids": [
+                "ev:declared:pyproject"
+              ],
+              "uncertainty_note": null
+            }
+          ],
+          "evidence_references": [],
+          "visual_elements": [],
+          "character": {
+            "position": "left",
+            "action": "explain",
+            "target_element_id": null,
+            "expression": null
+          },
+          "animation_cues": [
+            {
+              "cue_id": "fl_q2",
+              "action": "reveal",
+              "target_id": "node_werkzeug",
+              "trigger_phrase": "Werkzeug",
+              "occurrence_index": 0,
+              "scene_event": null,
+              "duration_hint_ms": null
+            }
+          ],
+          "component_ids": [],
+          "asset_requests": [],
+          "duration_seconds": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "ch3_arch",
+      "order": 3,
+      "title": "Architecture & Focus",
+      "learning_objective": "Trace how the major architectural components of pallets/flask interact.",
+      "explanation_scope": "GitDiagram overview and central Flask app node (version unknown)",
+      "component_ids": [],
+      "required_evidence_ids": [
+        "ev:arch:gitdiagram"
+      ],
+      "suggested_templates": [
+        "diagram_overview",
+        "diagram_focus"
+      ],
+      "scenes": [
+        {
+          "scene_id": "fl_s3",
+          "chapter_id": "ch3_arch",
+          "template": "diagram_focus",
+          "title": "Zoom: Flask Application Core",
+          "narration": [
+            {
+              "segment_id": "fl_n3",
+              "text": "In the GitDiagram overview, incoming WSGI traffic enters the Flask application node and fans out to blueprints, request contexts, and response helpers; note the diagram commit version is marked unknown.",
+              "evidence_ids": [
+                "ev:arch:gitdiagram"
+              ],
+              "uncertainty_note": null
+            }
+          ],
+          "evidence_references": [],
+          "visual_elements": [],
+          "character": {
+            "position": "left",
+            "action": "explain",
+            "target_element_id": null,
+            "expression": null
+          },
+          "animation_cues": [
+            {
+              "cue_id": "fl_q3",
+              "action": "zoom",
+              "target_id": "comp:flask_application",
+              "trigger_phrase": "Flask application",
+              "occurrence_index": 0,
+              "scene_event": null,
+              "duration_hint_ms": null
+            }
+          ],
+          "component_ids": [],
+          "asset_requests": [],
+          "duration_seconds": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "ch4_code",
+      "order": 4,
+      "title": "Inside src/flask/app.py",
+      "learning_objective": "Inspect the pinned Flask class definition directly from repository source.",
+      "explanation_scope": "Verified pinned Python AST excerpt",
+      "component_ids": [],
+      "required_evidence_ids": [
+        "ev:src:89d76c9827"
+      ],
+      "suggested_templates": [
+        "code_walkthrough"
+      ],
+      "scenes": [
+        {
+          "scene_id": "fl_s4",
+          "chapter_id": "ch4_code",
+          "template": "code_walkthrough",
+          "title": "Verified Source: src/flask/app.py",
+          "narration": [
+            {
+              "segment_id": "fl_n4",
+              "text": "Opening the pinned source file src/flask/app.py at lines 108 to 125 shows the exact Flask implementation without guessing code.",
+              "evidence_ids": [
+                "ev:src:89d76c9827"
+              ],
+              "uncertainty_note": null
+            }
+          ],
+          "evidence_references": [],
+          "visual_elements": [],
+          "character": {
+            "position": "left",
+            "action": "explain",
+            "target_element_id": null,
+            "expression": null
+          },
+          "animation_cues": [
+            {
+              "cue_id": "fl_q4",
+              "action": "highlight",
+              "target_id": "code_excerpt",
+              "trigger_phrase": "pinned source",
+              "occurrence_index": 0,
+              "scene_event": null,
+              "duration_hint_ms": null
+            }
+          ],
+          "component_ids": [],
+          "asset_requests": [],
+          "duration_seconds": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "ch5_outro",
+      "order": 5,
+      "title": "Key Takeaways",
+      "learning_objective": "Summarize Flask's design trade-offs.",
+      "explanation_scope": "Summary",
+      "component_ids": [],
+      "required_evidence_ids": [
+        "ev:doc:readme"
+      ],
+      "suggested_templates": [
+        "mascot_outro"
+      ],
+      "scenes": [
+        {
+          "scene_id": "fl_s5",
+          "chapter_id": "ch5_outro",
+          "template": "mascot_outro",
+          "title": "When Flask Fits Best",
+          "narration": [
+            {
+              "segment_id": "fl_n5",
+              "text": "Flask stays approachable by delegating heavy lifting to focused libraries and letting you add extensions only when your application grows.",
+              "evidence_ids": [
+                "ev:doc:readme"
+              ],
+              "uncertainty_note": null
+            }
+          ],
+          "evidence_references": [],
+          "visual_elements": [],
+          "character": {
+            "position": "left",
+            "action": "explain",
+            "target_element_id": null,
+            "expression": null
+          },
+          "animation_cues": [
+            {
+              "cue_id": "fl_q5",
+              "action": "exit",
+              "target_id": "mascot",
+              "trigger_phrase": null,
+              "occurrence_index": 0,
+              "scene_event": "scene_end",
+              "duration_hint_ms": null
+            }
+          ],
+          "component_ids": [],
+          "asset_requests": [],
+          "duration_seconds": null
+        }
+      ]
+    }
+  ],
+  "unresolved_questions": [],
+  "unresolved_assets": [],
+  "limitations": [],
+  "evidence_ids_used": [],
+  "total_duration_seconds": null,
+  "created_at": "2026-12-29T08:37:23.653371Z"
+}

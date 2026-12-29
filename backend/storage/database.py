@@ -10,7 +10,9 @@ from pathlib import Path
 from typing import Iterator
 
 from backend.models.architecture import ArchitectureArtifact
+from backend.models.audio import AudioArtifact
 from backend.models.generation import GenerationMode, GenerationRecord, GenerationStatus, GenerationSummary
+from backend.models.timeline import VideoTimeline
 from backend.models.knowledge_graph import (
     AnalysisCoverage,
     EdgeType,
@@ -233,6 +235,82 @@ CREATE INDEX IF NOT EXISTS idx_llm_usage_gen
 
 CREATE INDEX IF NOT EXISTS idx_checkpoints_lookup
     ON generation_checkpoints(generation_id, stage, chapter_id, scene_id);
+
+CREATE TABLE IF NOT EXISTS audio_artifacts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    artifact_id TEXT NOT NULL UNIQUE,
+    cache_key TEXT NOT NULL,
+    storyboard_id TEXT NOT NULL,
+    scene_id TEXT NOT NULL,
+    chapter_id TEXT,
+    status TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    voice TEXT NOT NULL,
+    audio_path TEXT,
+    measured_duration_seconds REAL,
+    timing_provenance TEXT NOT NULL,
+    artifact_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_audio_storyboard
+    ON audio_artifacts(storyboard_id, scene_id);
+
+CREATE INDEX IF NOT EXISTS idx_audio_cache_key
+    ON audio_artifacts(cache_key, status);
+
+CREATE TABLE IF NOT EXISTS video_timelines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    storyboard_id TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL,
+    total_duration_seconds REAL NOT NULL DEFAULT 0.0,
+    timeline_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS screenshot_artifacts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    artifact_id TEXT NOT NULL UNIQUE,
+    cache_key TEXT NOT NULL,
+    owner_lower TEXT NOT NULL,
+    repo_lower TEXT NOT NULL,
+    commit_sha TEXT NOT NULL,
+    original_url TEXT NOT NULL,
+    capture_status TEXT NOT NULL,
+    artifact_json TEXT NOT NULL,
+    captured_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_screenshots_repo
+    ON screenshot_artifacts(owner_lower, repo_lower, captured_at);
+
+CREATE INDEX IF NOT EXISTS idx_screenshots_cache_key
+    ON screenshot_artifacts(cache_key, capture_status);
+
+CREATE TABLE IF NOT EXISTS video_generation_jobs (
+    job_id TEXT PRIMARY KEY,
+    owner_lower TEXT NOT NULL DEFAULT '',
+    repo_lower TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL,
+    current_stage TEXT,
+    locked_by TEXT,
+    job_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS video_job_stages (
+    job_id TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    status TEXT NOT NULL,
+    stage_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (job_id, stage)
+);
+
+CREATE INDEX IF NOT EXISTS idx_video_jobs_status
+    ON video_generation_jobs(status, updated_at);
 """
 
 
@@ -1005,3 +1083,311 @@ class RepositoryDatabase:
                 (generation_id, stage, chapter_id, scene_id, context_fingerprint, prompt_version),
             ).fetchone()
         return dict(row) if row is not None else None
+
+    # ------------------------------------------------------------------
+    # Milestone 5: Audio artifacts & video timelines
+    # ------------------------------------------------------------------
+
+    def save_audio_artifact(self, artifact: AudioArtifact) -> None:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO audio_artifacts (
+                    artifact_id, cache_key, storyboard_id, scene_id, chapter_id,
+                    status, provider, voice, audio_path, measured_duration_seconds,
+                    timing_provenance, artifact_json, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(artifact_id) DO UPDATE SET
+                    status = excluded.status,
+                    audio_path = excluded.audio_path,
+                    measured_duration_seconds = excluded.measured_duration_seconds,
+                    timing_provenance = excluded.timing_provenance,
+                    artifact_json = excluded.artifact_json,
+                    created_at = excluded.created_at
+                """,
+                (
+                    artifact.artifact_id,
+                    artifact.cache_key,
+                    artifact.storyboard_id,
+                    artifact.scene_id,
+                    artifact.chapter_id,
+                    artifact.status.value,
+                    artifact.voice_config.provider,
+                    artifact.voice_config.voice,
+                    artifact.audio_path,
+                    artifact.measured_duration_seconds,
+                    artifact.timing_provenance.value,
+                    artifact.model_dump_json(),
+                    now_iso,
+                ),
+            )
+
+    def get_audio_artifacts_for_storyboard(self, storyboard_id: str) -> list[AudioArtifact]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT artifact_json
+                FROM audio_artifacts
+                WHERE storyboard_id = ?
+                ORDER BY id ASC
+                """,
+                (storyboard_id,),
+            ).fetchall()
+        # Keep the latest artifact per scene_id
+        by_scene: dict[str, AudioArtifact] = {}
+        for row in rows:
+            art = AudioArtifact.model_validate_json(row["artifact_json"])
+            by_scene[art.scene_id] = art
+        return list(by_scene.values())
+
+    def get_audio_artifact_by_cache_key(self, cache_key: str) -> AudioArtifact | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT artifact_json
+                FROM audio_artifacts
+                WHERE cache_key = ? AND status = 'complete'
+                ORDER BY id DESC
+                LIMIT 1
+                """,
+                (cache_key,),
+            ).fetchone()
+        return AudioArtifact.model_validate_json(row["artifact_json"]) if row is not None else None
+
+    def save_video_timeline(self, timeline: VideoTimeline) -> None:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO video_timelines (
+                    storyboard_id, status, total_duration_seconds, timeline_json, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(storyboard_id) DO UPDATE SET
+                    status = excluded.status,
+                    total_duration_seconds = excluded.total_duration_seconds,
+                    timeline_json = excluded.timeline_json,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    timeline.storyboard_id,
+                    timeline.status.value,
+                    timeline.total_duration_seconds,
+                    timeline.model_dump_json(),
+                    now_iso,
+                    now_iso,
+                ),
+            )
+
+    def get_video_timeline(self, storyboard_id: str) -> VideoTimeline | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT timeline_json FROM video_timelines WHERE storyboard_id = ?",
+                (storyboard_id,),
+            ).fetchone()
+        return VideoTimeline.model_validate_json(row["timeline_json"]) if row is not None else None
+
+    # ------------------------------------------------------------------
+    # Milestone 7: Application Screenshot Artifacts
+    # ------------------------------------------------------------------
+
+    def save_screenshot_artifact(self, artifact) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO screenshot_artifacts (
+                    artifact_id, cache_key, owner_lower, repo_lower, commit_sha,
+                    original_url, capture_status, artifact_json, captured_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(artifact_id) DO UPDATE SET
+                    capture_status = excluded.capture_status,
+                    artifact_json = excluded.artifact_json,
+                    captured_at = excluded.captured_at
+                """,
+                (
+                    artifact.artifact_id,
+                    artifact.cache_key,
+                    artifact.identity.owner.lower(),
+                    artifact.identity.repo.lower(),
+                    artifact.commit_sha,
+                    artifact.original_url,
+                    artifact.capture_status.value,
+                    artifact.model_dump_json(),
+                    artifact.captured_at.isoformat(),
+                ),
+            )
+
+    def get_screenshot_artifact(self, artifact_id: str):
+        from backend.models.application import ScreenshotArtifact
+
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT artifact_json FROM screenshot_artifacts WHERE artifact_id = ?",
+                (artifact_id,),
+            ).fetchone()
+        return ScreenshotArtifact.model_validate_json(row["artifact_json"]) if row is not None else None
+
+    def get_screenshot_by_cache_key(self, cache_key: str):
+        from backend.models.application import ScreenshotArtifact
+
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT artifact_json FROM screenshot_artifacts
+                WHERE cache_key = ?
+                ORDER BY captured_at DESC LIMIT 1
+                """,
+                (cache_key,),
+            ).fetchone()
+        return ScreenshotArtifact.model_validate_json(row["artifact_json"]) if row is not None else None
+
+    def list_screenshot_artifacts(self, owner: str, repo: str):
+        from backend.models.application import ScreenshotArtifact
+
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT artifact_json FROM screenshot_artifacts
+                WHERE owner_lower = ? AND repo_lower = ?
+                ORDER BY captured_at DESC
+                """,
+                (owner.lower(), repo.lower()),
+            ).fetchall()
+        return [ScreenshotArtifact.model_validate_json(r["artifact_json"]) for r in rows]
+
+    # ------------------------------------------------------------------
+    # Milestone 9: Persistent Video Generation Jobs & Stage Checkpoints
+    # ------------------------------------------------------------------
+
+    def save_video_job(self, job) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO video_generation_jobs (
+                    job_id, owner_lower, repo_lower, status, current_stage,
+                    locked_by, job_json, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(job_id) DO UPDATE SET
+                    owner_lower = excluded.owner_lower,
+                    repo_lower = excluded.repo_lower,
+                    status = excluded.status,
+                    current_stage = excluded.current_stage,
+                    locked_by = excluded.locked_by,
+                    job_json = excluded.job_json,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    job.job_id,
+                    job.owner.lower(),
+                    job.repo.lower(),
+                    job.status.value,
+                    job.current_stage.value if job.current_stage else None,
+                    job.locked_by,
+                    job.model_dump_json(),
+                    job.created_at.isoformat(),
+                    job.updated_at.isoformat(),
+                ),
+            )
+
+    def get_video_job(self, job_id: str):
+        from backend.models.video_job import JobStatus, VideoGenerationJob
+
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT job_json, status, locked_by FROM video_generation_jobs WHERE job_id = ?",
+                (job_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        job = VideoGenerationJob.model_validate_json(row["job_json"])
+        job.status = JobStatus(row["status"])
+        job.locked_by = row["locked_by"]
+        return job
+
+    def list_video_jobs(self, limit: int = 50):
+        from backend.models.video_job import JobStatus, VideoGenerationJob
+
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT job_json, status, locked_by FROM video_generation_jobs ORDER BY updated_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        out = []
+        for r in rows:
+            j = VideoGenerationJob.model_validate_json(r["job_json"])
+            j.status = JobStatus(r["status"])
+            j.locked_by = r["locked_by"]
+            out.append(j)
+        return out
+
+    def claim_video_job(self, job_id: str, worker_id: str) -> bool:
+        """Atomically lock a job so two workers never process it simultaneously."""
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                UPDATE video_generation_jobs
+                SET locked_by = ?, status = 'running'
+                WHERE job_id = ? AND (locked_by IS NULL OR locked_by = ?) AND status != 'cancelled'
+                """,
+                (worker_id, job_id, worker_id),
+            )
+            return cur.rowcount == 1
+
+    def release_video_job_lock(self, job_id: str, worker_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE video_generation_jobs SET locked_by = NULL WHERE job_id = ? AND locked_by = ?",
+                (job_id, worker_id),
+            )
+
+    def save_job_stage(self, stage_res) -> None:
+        from datetime import datetime, timezone
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO video_job_stages (job_id, stage, status, stage_json, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(job_id, stage) DO UPDATE SET
+                    status = excluded.status,
+                    stage_json = excluded.stage_json,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    stage_res.job_id,
+                    stage_res.stage.value,
+                    stage_res.status.value,
+                    stage_res.model_dump_json(),
+                    now_iso,
+                ),
+            )
+
+    def get_job_stages(self, job_id: str):
+        from backend.models.video_job import STAGE_ORDER, StageExecutionResult
+
+        order_map = {s.value: i for i, s in enumerate(STAGE_ORDER)}
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT stage_json FROM video_job_stages WHERE job_id = ?",
+                (job_id,),
+            ).fetchall()
+        items = [StageExecutionResult.model_validate_json(r["stage_json"]) for r in rows]
+        items.sort(key=lambda s: order_map.get(s.stage.value, 999))
+        return items
+
+    def mark_interrupted_jobs_paused(self) -> int:
+        """Mark jobs left in 'running' after a crash/restart as 'paused' and clear stale locks."""
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                UPDATE video_generation_jobs
+                SET status = 'paused', locked_by = NULL
+                WHERE status = 'running'
+                """
+            )
+            return cur.rowcount

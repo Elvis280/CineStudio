@@ -111,6 +111,26 @@ class NarrationSegment(BaseModel):
     uncertainty_note: str | None = None
 
 
+class VisualBeat(BaseModel):
+    """A timed, meaningful visual state change within a scene."""
+
+    beat_id: str
+    trigger_phrase: str | None = None
+    start_offset_ratio: float | None = Field(default=None, ge=0.0, le=1.0)
+    action: str = "reveal"  # reveal | highlight | draw | zoom | point | compare | gesture | equation | code_focus
+    target_id: str | None = None
+    title: str | None = None
+    detail: str | None = None
+    equation: str | None = None
+    highlight_lines: list[int] = Field(default_factory=list)
+    target_step_index: int | None = Field(default=None, ge=0)
+    character_gesture: str | None = None
+    character_expression: str | None = None
+    character_position: CharacterPosition | None = None
+    show_mascot: bool | None = None
+    properties: dict[str, Any] = Field(default_factory=dict)
+
+
 class VideoScene(BaseModel):
     """A single scene within a chapter. Actual duration stays unset until audio synthesis."""
 
@@ -121,6 +141,15 @@ class VideoScene(BaseModel):
     narration: list[NarrationSegment] = Field(default_factory=list)
     evidence_references: list[EvidenceReference] = Field(default_factory=list)
     visual_elements: list[VisualElement] = Field(default_factory=list)
+    visual_beats: list[VisualBeat] = Field(default_factory=list)
+    problem_text: str | None = None
+    solution_text: str | None = None
+    problem_title: str | None = None
+    solution_title: str | None = None
+    problem_items: list[str] = Field(default_factory=list)
+    solution_items: list[str] = Field(default_factory=list)
+    flow_steps: list[dict[str, Any]] = Field(default_factory=list)
+    code_highlight_lines: list[int] = Field(default_factory=list)
     character: CharacterInstruction = Field(default_factory=CharacterInstruction)
     animation_cues: list[AnimationCue] = Field(default_factory=list)
     component_ids: list[str] = Field(default_factory=list)
