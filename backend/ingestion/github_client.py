@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import logging
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
@@ -13,6 +14,8 @@ import httpx
 
 from backend.config import Settings
 from backend.models.repository import RepositoryIdentity, RepositoryMetadata
+
+logger = logging.getLogger(__name__)
 
 _TRANSIENT_STATUS_CODES = frozenset({500, 502, 503, 504})
 _USER_AGENT = "RepoSketch-Ingestion/0.1.0"
@@ -40,6 +43,11 @@ class GitHubUpstreamError(GitHubClientError):
     def __init__(self, message: str, status_code: int | None = None) -> None:
         super().__init__(message)
         self.status_code = status_code
+
+
+class GitHubPrivateRepositoryError(GitHubUpstreamError):
+    def __init__(self):
+        super().__init__("RepoSketch accepts public GitHub repositories only.", status_code=403)
 
 
 @dataclass
@@ -172,7 +180,15 @@ class GitHubClient:
         repo_path = f"/repos/{quote(identity.owner, safe='')}/{quote(identity.repo, safe='')}"
         response = await self._request("GET", repo_path)
         assert response is not None
-        data = response.json()
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise GitHubUpstreamError("GitHub returned malformed repository metadata.") from exc
+        if not isinstance(data, dict):
+            raise GitHubUpstreamError("GitHub returned invalid repository metadata.")
+        if data.get("private") is True:
+            # Stop before branch, tree, README, source or external model access.
+            raise GitHubPrivateRepositoryError()
 
         default_branch = data.get("default_branch") or "main"
         commit_sha = await self._resolve_branch_commit_sha(identity, default_branch)
@@ -399,7 +415,8 @@ def _decode_content_payload(data: dict[str, Any], max_size_bytes: int) -> bytes 
     if encoding == "base64":
         try:
             decoded = base64.b64decode(content.encode("ascii"), validate=False)
-        except Exception:
+        except Exception as exc:
+            logger.debug("GitHub content decode failed: %s", type(exc).__name__)
             return None
         if len(decoded) > max_size_bytes:
             return None
@@ -415,6 +432,6 @@ def _extract_error_message(response: httpx.Response) -> str:
         payload = response.json()
         if isinstance(payload, dict) and payload.get("message"):
             return str(payload["message"])
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("GitHub error response parse failed: %s", type(exc).__name__)
     return response.text[:200] if response.text else "unknown error"

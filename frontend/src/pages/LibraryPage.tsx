@@ -1,27 +1,29 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Play, Search } from 'lucide-react';
-import { api, VideoJobSummary } from '../api/client';
-import { formatDate, formatDuration } from '../utils/validation';
+import { Search, Trash2 } from 'lucide-react';
+import { api } from '../api/client';
+import { useJobs } from '../hooks/useJobs';
+import { JobCard, isCompleted } from '../components/JobCard';
 
 export function LibraryPage() {
-  const [jobs, setJobs] = useState<VideoJobSummary[]>([]);
+  const { jobs, error, loading, reload } = useJobs();
   const [query, setQuery] = useState('');
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState('');
+  async function remove(jobId: string) {
+    if (!window.confirm('Delete this job and its generated files? This cannot be undone.')) return;
+    setDeleting(jobId); setDeleteError('');
+    try { await api.deleteJob(jobId); await reload(); }
+    catch (err) { setDeleteError(err instanceof Error ? err.message : 'Could not delete job.'); }
+    finally { setDeleting(null); }
+  }
   const [filter, setFilter] = useState<'all' | 'completed' | 'active' | 'failed'>('all');
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    api.listJobs()
-      .then(setJobs)
-      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load library.'));
-  }, []);
-
   const filtered = jobs.filter((j) => {
     const q = query.trim().toLowerCase();
     const matchesQuery =
       !q || `${j.owner}/${j.repo}`.toLowerCase().includes(q) || (j.title || '').toLowerCase().includes(q);
     if (!matchesQuery) return false;
-    if (filter === 'completed') return j.status === 'completed' || j.status === 'completed_with_warnings';
+    if (filter === 'completed') return isCompleted(j);
     if (filter === 'active') return j.status === 'queued' || j.status === 'running' || j.status === 'paused';
     if (filter === 'failed') return j.status === 'failed' || j.status === 'cancelled';
     return true;
@@ -33,10 +35,10 @@ export function LibraryPage() {
         <div>
           <h1 style={{ margin: 0 }}>Video learning library</h1>
           <p style={{ margin: '4px 0 0', color: 'var(--rs-ink-soft)' }}>
-            All persisted generation jobs and completed educational videos.
+            Your completed videos and recoverable generation jobs.
           </p>
         </div>
-        <Link to="/" className="btn btn-primary">+ New video</Link>
+        <Link to="/generate" className="btn btn-primary">+ New video</Link>
       </div>
 
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 24 }}>
@@ -60,49 +62,27 @@ export function LibraryPage() {
         </div>
       </div>
 
-      {error && <div className="alert alert-error">{error}</div>}
+      {deleteError && <div role="alert" className="alert alert-error">{deleteError}</div>}
+      {error && <div role="alert" className="alert alert-error">{error} <button className="btn" onClick={reload}>Retry</button></div>}
 
-      {filtered.length === 0 ? (
+      {loading && jobs.length === 0 ? <p role="status">Loading library...</p> : error && jobs.length === 0 ? null : filtered.length === 0 ? (
         <div className="card-soft" style={{ color: 'var(--rs-ink-soft)' }}>
           No matching jobs found.
         </div>
       ) : (
         <div className="grid-cards">
-          {filtered.map((j) => {
-            const isDone = j.status === 'completed' || j.status === 'completed_with_warnings';
-            const target = isDone && j.has_video ? `/videos/${j.job_id}` : `/jobs/${j.job_id}`;
-            return (
-              <Link key={j.job_id} to={target} className="card" style={{ color: 'inherit', textDecoration: 'none', padding: 16 }}>
-                <div className="thumb-wrap">
-                  {j.has_thumbnail ? (
-                    <img src={api.thumbnailUrl(j.job_id)} alt={`${j.owner}/${j.repo} preview`} />
-                  ) : (
-                    <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--rs-ink-soft)' }}>
-                      <Play size={28} />
-                    </div>
-                  )}
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    <span className="badge badge-teal mono">{j.owner}/{j.repo}</span>
-                    <span className="badge">{j.video_type === 'component_deep_dive' ? `Deep dive${j.component_name ? `: ${j.component_name}` : ''}` : 'Overview'}</span>
-                  </div>
-                  <span className={`badge ${j.status === 'completed' ? 'badge-success' : j.status === 'failed' ? 'badge-danger' : 'badge-amber'}`}>
-                    {j.status === 'completed_with_warnings' ? (
-                      <><AlertTriangle size={12} /> warnings</>
-                    ) : (
-                      j.status
-                    )}
-                  </span>
-                </div>
-                <h3 style={{ margin: '6px 0', fontSize: '1.06rem' }}>{j.title || `${j.owner}/${j.repo} Overview`}</h3>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', color: 'var(--rs-ink-soft)' }}>
-                  <span>{formatDate(j.created_at)} · <span className="mono">{(j.commit_sha || '').slice(0, 8)}</span></span>
-                  <span>{j.video_duration_seconds ? formatDuration(j.video_duration_seconds) : '—'}</span>
-                </div>
-              </Link>
-            );
-          })}
+          {filtered.map(job => (
+            <div key={job.job_id} style={{position: "relative"}}>
+              <JobCard job={job} />
+              {!['queued', 'running'].includes(job.status) && (
+                <button type="button" className="btn btn-sm" style={{marginTop: 8}}
+                  disabled={deleting !== null} onClick={() => void remove(job.job_id)}
+                  aria-label={`Delete ${job.title || job.repo}`}>
+                  <Trash2 size={14} /> {deleting === job.job_id ? 'Deleting...' : 'Delete'}
+                </button>
+              )}
+            </div>
+          ))}
         </div>
       )}
     </div>

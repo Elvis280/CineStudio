@@ -14,6 +14,7 @@
 import { DESIGN_TOKENS } from '../design/designSystem.js';
 import { renderArchitectureDiagram, computeCameraTransform } from '../diagrams/DiagramRenderer.js';
 import { sketchUnderlinePath, sketchArrow } from '../animations/sketchDraw.js';
+import { narrationFocusCues, mergeFocusCues } from '../engine/NarrationFocus.js';
 
 export const SUPPORTED_TEMPLATES = Object.freeze([
   'mascot_intro',
@@ -27,7 +28,8 @@ export const SUPPORTED_TEMPLATES = Object.freeze([
   'mascot_outro',
 ]);
 
-const PLACEHOLDER_RE = /^\s*(?:problem|solution|tbd|todo|placeholder|lorem ipsum|title|content|example)\s*$/i;
+// Keep in sync with shot_validator.py; shared fixture tests both runtimes.
+const PLACEHOLDER_RE = /^\s*(?:problem|solution|tbd|todo|placeholder|lorem ipsum|step\s*\d+|title|content|example)\s*$/i;
 
 function isPlaceholder(val) {
   if (val == null) return true;
@@ -99,11 +101,11 @@ function validateSceneInput(scene) {
 function beatAt(scene, beat, idx, totalBeats) {
   const base = Number(scene.video_start_seconds || 0);
   const dur = Math.max(1, Number(scene.duration_seconds || 1));
-  if (Number.isFinite(Number(beat?.resolved_time_seconds))) {
+  if (beat?.resolved_time_seconds != null && Number.isFinite(Number(beat.resolved_time_seconds))) {
     const local = Math.max(0.1, Math.min(dur - 0.35, Number(beat.resolved_time_seconds)));
     return Number((base + local).toFixed(3));
   }
-  if (Number.isFinite(Number(beat?.start_offset_ratio))) {
+  if (beat?.start_offset_ratio != null && Number.isFinite(Number(beat.start_offset_ratio))) {
     const local = Math.max(0.1, Math.min(dur - 0.35, dur * Number(beat.start_offset_ratio)));
     return Number((base + local).toFixed(3));
   }
@@ -122,7 +124,7 @@ function renderBeatStripHtml(sceneId, beats) {
   return `
     <div id="${sceneId}-beat-strip" style="position:absolute;left:540px;right:100px;bottom:154px;height:144px;">
       ${richBeats.map((b, i) => `
-        <div class="rs-card" id="${sceneId}-beat-card-${i}" style="position:absolute;inset:0;padding:18px 28px;display:flex;align-items:center;justify-content:space-between;gap:24px;opacity:${i === 0 ? 1 : 0};background:#fffdf5;border-left:10px solid ${DESIGN_TOKENS.colors.teal};">
+        <div class="rs-open-note rs-beat-annotation" id="${sceneId}-beat-card-${i}" style="position:absolute;inset:0;padding:18px 28px;display:flex;align-items:center;justify-content:space-between;gap:24px;opacity:${i === 0 ? 1 : 0};background:#fffdf5;border-left:10px solid ${DESIGN_TOKENS.colors.teal};">
           <div style="flex:1;min-width:0;">
             ${b.title ? `<div style="font-size:17px;font-weight:800;color:${DESIGN_TOKENS.colors.amberDark};text-transform:uppercase;letter-spacing:0.8px;">${escapeHtml(b.title)}</div>` : ''}
             ${b.detail ? `<div style="font-size:24px;font-weight:700;color:${DESIGN_TOKENS.colors.ink};line-height:1.28;margin-top:4px;">${escapeHtml(b.detail)}</div>` : ''}
@@ -159,72 +161,54 @@ export function renderSceneTemplate(scene, context = {}) {
   const underlineD = sketchUnderlinePath(0, 14, 520, { seed: scene.scene_id.length + 7 });
   const headerHtml = `
     <div class="rs-top-tape"></div>
-    <div class="rs-brand-pill">${escapeHtml(brandLabel)}</div>
-    <div style="position:absolute;top:46px;left:${hideMascot ? 64 : 540}px;right:260px;">
-      <span class="rs-scene-badge">${escapeHtml(t.replace(/_/g, ' '))}</span>
-      <h1 style="margin:10px 0 6px;font-size:${DESIGN_TOKENS.typography.sizes.headline}px;font-weight:800;line-height:1.08;color:${DESIGN_TOKENS.colors.ink};">${title}</h1>
+    <div class="rs-brand-pill" data-layout-ignore>${escapeHtml(brandLabel)}</div>
+    <div style="position:absolute;top:46px;left:${t==='diagram_overview'||t==='diagram_focus'?64:hideMascot?380:540}px;right:260px;">
+      <span class="rs-scene-badge" data-layout-ignore>${escapeHtml(t.replace(/_/g, ' '))}</span>
+      <h1 style="margin:10px 0 6px;font-size:${DESIGN_TOKENS.typography.sizes.headline}px;letter-spacing:-1.4px;font-weight:800;line-height:1.08;color:${DESIGN_TOKENS.colors.ink};">${title}</h1>
       <svg viewBox="0 0 540 28" width="540" height="22" fill="none" style="display:block;"><path d="${underlineD}" stroke="${DESIGN_TOKENS.colors.amber}" stroke-width="8" stroke-linecap="round"/></svg>
       ${subtitle ? `<p style="margin:4px 0 0;font-size:22px;font-weight:600;color:${DESIGN_TOKENS.colors.teal};">${subtitle}</p>` : ''}
     </div>`;
 
   let bodyHtml = '';
   const animLines = [];
+  const focusCues=[];
 
   if (t === 'mascot_intro' || t === 'mascot_outro') {
-    const bulletItems = (scene.visual_elements || []).slice(0, 4);
-    const richBeats = beats.filter((b) => b && (b.title || b.detail || b.equation));
+    const bulletItems = (scene.visual_elements || []).slice(0, 3);
+    const richBeats = beats.filter((b) => b && (b.title || b.detail || b.equation)).slice(0, 3);
     const rawCopy = String(scene.summary || scene.original_narration || '').trim();
-    const copyWords = rawCopy ? rawCopy.split(/\s+/) : [];
-    const wordHtml = copyWords.map((w, wi) => `<span id="${scene.scene_id}-hw-${wi}" style="display:inline-block;padding:1px 5px;border-radius:7px;transition:none;">${escapeHtml(w)}</span>`).join(' ');
-    const cardsFromBeats = !bulletItems.length && richBeats.length > 0;
+    // The narrator says the long text. The whiteboard shows one readable opening thought.
+    const words = rawCopy.split(/\s+/).filter(Boolean);
+    const opening = words.slice(0, 25).join(' ') + (words.length > 25 ? '…' : '');
+    const ideas = richBeats.length ? richBeats.map(b=>({title:b.title || '',detail:b.detail || '',equation:b.equation,doodle:b.doodle}))
+      : bulletItems.map(b=>({title:b.content || '',detail:'',equation:null}));
+    const useful = doodleRegistry?.resolve(scene.title + ' ' + (ideas[0]?.title || ''));
+    const doodle = useful && !useful.isFallback ? useful : doodleRegistry?.resolve('code');
+    const illustration = doodle?.path ? `<img id="${scene.scene_id}-hero-icon" src="${escapeHtml(doodle.path)}" alt="" style="width:204px;height:204px;object-fit:contain;transform:rotate(-8deg);opacity:0"/>` : '';
     bodyHtml = `
-      <div class="rs-card" id="${scene.scene_id}-hero" style="position:absolute;left:540px;top:248px;width:1280px;padding:36px 46px;background:#fffdf5;">
-        <div style="font-size:18px;font-weight:800;color:${DESIGN_TOKENS.colors.amberDark};text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">
-          ${t === 'mascot_intro' ? 'Intro & Purpose' : 'Key Takeaways'}
-        </div>
-        <p style="margin:0;font-size:33px;font-weight:700;line-height:1.38;color:${DESIGN_TOKENS.colors.ink};">${wordHtml}</p>
+      <div id="${scene.scene_id}-hero" class="rs-open-hero" style="position:absolute;left:550px;top:245px;width:1060px;opacity:0;">
+        <p style="margin:0;max-width:1060px;font-size:47px;font-weight:750;letter-spacing:-1.2px;line-height:1.23;color:${DESIGN_TOKENS.colors.ink};">${escapeHtml(opening)}</p>
+        <svg id="${scene.scene_id}-hero-line" viewBox="0 0 440 26" width="440" height="26" fill="none" style="margin-top:22px;opacity:0"><path d="${sketchUnderlinePath(0,14,420,{seed:41})}" stroke="${DESIGN_TOKENS.colors.amber}" stroke-width="8" stroke-linecap="round"/></svg>
       </div>
-      ${cardsFromBeats ? `
-        <div style="position:absolute;left:540px;top:528px;width:1280px;display:grid;grid-template-columns:repeat(${Math.min(3, Math.max(1, Math.min(3, richBeats.length)))}, 1fr);gap:22px;">
-          ${richBeats.slice(0, 3).map((b, i) => `
-            <div class="rs-card" id="${scene.scene_id}-concept-${i}" style="padding:24px 26px;opacity:0;background:${i === 1 ? DESIGN_TOKENS.colors.amberSoft : (i === 2 ? DESIGN_TOKENS.colors.tealSoft : '#fffdf5')};border-top:8px solid ${i === 1 ? DESIGN_TOKENS.colors.amber : DESIGN_TOKENS.colors.teal};">
-              <div style="font-size:17px;font-weight:800;color:${DESIGN_TOKENS.colors.teal};text-transform:uppercase;">${escapeHtml(b.title || `Point ${i + 1}`)}</div>
-              <div style="font-size:23px;font-weight:700;color:${DESIGN_TOKENS.colors.ink};line-height:1.3;margin-top:8px;">${escapeHtml(b.detail || '')}</div>
-              ${b.equation ? `<div style="margin-top:14px;display:inline-block;padding:6px 14px;border-radius:10px;background:#fff;border:3px solid ${DESIGN_TOKENS.colors.ink};font-family:${DESIGN_TOKENS.typography.monoFont};font-size:20px;font-weight:800;color:${DESIGN_TOKENS.colors.teal};">${escapeHtml(b.equation)}</div>` : ''}
-            </div>`).join('')}
-        </div>` : (bulletItems.length ? `
-        <div style="position:absolute;left:540px;top:540px;width:1280px;display:flex;flex-wrap:wrap;gap:18px;">
-          ${bulletItems.map((el, i) => `
-            <div class="rs-card" id="${scene.scene_id}-pill-${i}" style="padding:18px 26px;opacity:0;background:${i === 0 ? DESIGN_TOKENS.colors.amberSoft : DESIGN_TOKENS.colors.tealSoft};font-size:23px;font-weight:800;">
-              ${escapeHtml(el.content || el.element_id)}
-            </div>`).join('')}
-        </div>` : '')}`;
-
-    animLines.push(`tl.fromTo('#${scene.scene_id}-hero', { opacity: 0, y: 22 }, { opacity: 1, y: 0, duration: 0.5, ease: 'power2.out', immediateRender: false }, ${tStart(scene, 0.15)});`);
-    // Live word-by-word highlight as narration progresses on hero card
-    if (copyWords.length > 0) {
-      const hiSpan = Math.min(duration * 0.72, Math.max(4.0, copyWords.length * 0.36));
-      const perWord = hiSpan / copyWords.length;
-      copyWords.forEach((_, wi) => {
-        const at = Number(tStart(scene, 0.45 + wi * perWord).toFixed(3));
-        animLines.push(`tl.set('#${scene.scene_id}-hw-${wi}', { backgroundColor: '${DESIGN_TOKENS.colors.amberSoft}', color: '#92400e' }, ${at});`);
-        if (wi > 0) {
-          animLines.push(`tl.set('#${scene.scene_id}-hw-${wi - 1}', { backgroundColor: 'transparent', color: '${DESIGN_TOKENS.colors.ink}' }, ${at});`);
-        }
-      });
-      animLines.push(`tl.set('#${scene.scene_id}-hw-${copyWords.length - 1}', { backgroundColor: 'transparent', color: '${DESIGN_TOKENS.colors.ink}' }, ${Number(tStart(scene, 0.45 + hiSpan + 0.35).toFixed(3))});`);
-    }
-    if (cardsFromBeats) {
-      richBeats.slice(0, 3).forEach((b, i) => {
-        const at = beatAt(scene, b, i, richBeats.length);
-        animLines.push(`tl.fromTo('#${scene.scene_id}-concept-${i}', { opacity: 0, y: 26, scale: 0.95 }, { opacity: 1, y: 0, scale: 1, duration: 0.45, ease: 'back.out(1.4)', immediateRender: false }, ${at});`);
-      });
-    } else {
-      bulletItems.forEach((_, i) => {
-        const at = tStart(scene, Math.min(duration - 0.8, 0.9 + i * (duration / Math.max(2, bulletItems.length + 1))));
-        animLines.push(`tl.fromTo('#${scene.scene_id}-pill-${i}', { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.4, immediateRender: false }, ${at.toFixed(3)});`);
-      });
-    }
+      <div style="position:absolute;right:80px;top:300px;">${illustration}</div>
+      ${ideas.length ? `<div style="position:absolute;left:550px;right:105px;top:590px;display:grid;grid-template-columns:repeat(${ideas.length},1fr);gap:42px;align-items:start;">
+       ${ideas.map((idea,i)=> {
+         const resolved = doodleRegistry?.resolve(idea.doodle || idea.title);
+         const glyph = resolved && !resolved.isFallback ? `<img src="${escapeHtml(resolved.path)}" alt="" style="width:78px;height:78px;object-fit:contain;"/>` : `<svg viewBox="0 0 88 88" width="78" height="78" fill="none"><path d="M17 42 Q41 16 66 42 M17 42 Q44 68 66 42" stroke="${i===1?DESIGN_TOKENS.colors.amberDark:DESIGN_TOKENS.colors.teal}" stroke-width="6" stroke-linecap="round"/><circle cx="42" cy="42" r="8" fill="${i===1?DESIGN_TOKENS.colors.amber:DESIGN_TOKENS.colors.teal}"/></svg>`;
+         return `<div id="${scene.scene_id}-concept-${i}" class="rs-open-note" style="opacity:0;min-width:0;padding-right:14px;">
+           ${glyph}<div style="font-size:28px;font-weight:850;line-height:1.12;color:${i===1?DESIGN_TOKENS.colors.amberDark:DESIGN_TOKENS.colors.teal};margin-top:8px;">${escapeHtml(idea.title)}</div>
+           ${idea.detail?`<p style="font-size:23px;line-height:1.34;margin:10px 0 0;color:${DESIGN_TOKENS.colors.ink};">${escapeHtml(idea.detail)}</p>`:''}
+           ${idea.equation?`<div style="font-size:24px;color:${DESIGN_TOKENS.colors.amberDark};font-family:${DESIGN_TOKENS.typography.monoFont};margin-top:12px;font-weight:800;">${escapeHtml(idea.equation)}</div>`:''}
+          </div>`;
+       }).join('')}
+      </div>`:''}`;
+    animLines.push(`tl.fromTo('#${scene.scene_id}-hero',{opacity:0,y:24},{opacity:1,y:0,duration:0.7,ease:'power2.out',immediateRender:false},${tStart(scene,.15)});`);
+    animLines.push(`tl.to('#${scene.scene_id}-hero-line',{opacity:1,duration:.4},${tStart(scene,.7)});`);
+    if(illustration) animLines.push(`tl.fromTo('#${scene.scene_id}-hero-icon',{opacity:0,scale:.55,rotation:-18},{opacity:1,scale:1,rotation:-8,duration:.85,ease:'back.out(1.4)',immediateRender:false},${tStart(scene,.5)});`);
+    ideas.forEach((_,i)=>{
+      const at = richBeats[i] ? beatAt(scene,richBeats[i],i,ideas.length) : tStart(scene,duration*(.32+i*.17));
+      animLines.push(`tl.fromTo('#${scene.scene_id}-concept-${i}',{opacity:0,y:24,scale:.94},{opacity:1,y:0,scale:1,duration:.55,ease:'back.out(1.2)',immediateRender:false},${at});`);
+    });
   } else if (t === 'problem_solution') {
     const probTitle = escapeHtml(scene.problem_title || 'The Challenge');
     const solTitle = escapeHtml(scene.solution_title || 'The Approach');
@@ -235,7 +219,7 @@ export function renderSceneTemplate(scene, context = {}) {
     const arrow = sketchArrow(600, 140, 680, 140, { curve: -24, seed: 31 });
     bodyHtml = `
       <div style="position:absolute;left:540px;top:256px;width:1280px;display:grid;grid-template-columns:1fr 86px 1fr;gap:14px;align-items:stretch;">
-        <div class="rs-card" id="${scene.scene_id}-problem" style="padding:32px 34px;background:${DESIGN_TOKENS.colors.dangerSoft};display:flex;flex-direction:column;gap:14px;">
+        <div class="rs-open-note" id="${scene.scene_id}-problem" style="padding:32px 34px;background:${DESIGN_TOKENS.colors.dangerSoft};display:flex;flex-direction:column;gap:14px;">
           <div style="font-size:18px;font-weight:800;color:${DESIGN_TOKENS.colors.danger};text-transform:uppercase;letter-spacing:0.8px;">${probTitle}</div>
           <p style="font-size:27px;font-weight:700;margin:0;line-height:1.34;color:${DESIGN_TOKENS.colors.ink};">${prob}</p>
           ${probItems.length ? `<ul style="margin:6px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:10px;font-size:22px;font-weight:600;color:${DESIGN_TOKENS.colors.inkMuted};">
@@ -248,7 +232,7 @@ export function renderSceneTemplate(scene, context = {}) {
             <path d="${arrow.head}" stroke="${DESIGN_TOKENS.colors.teal}" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </div>
-        <div class="rs-card" id="${scene.scene_id}-solution" style="padding:32px 34px;background:${DESIGN_TOKENS.colors.successSoft};opacity:0;display:flex;flex-direction:column;gap:14px;">
+        <div class="rs-open-note" id="${scene.scene_id}-solution" style="padding:32px 34px;background:${DESIGN_TOKENS.colors.successSoft};opacity:0;display:flex;flex-direction:column;gap:14px;">
           <div style="font-size:18px;font-weight:800;color:${DESIGN_TOKENS.colors.success};text-transform:uppercase;letter-spacing:0.8px;">${solTitle}</div>
           <p style="font-size:27px;font-weight:700;margin:0;line-height:1.34;color:${DESIGN_TOKENS.colors.ink};">${sol}</p>
           ${solItems.length ? `<ul style="margin:6px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:10px;font-size:22px;font-weight:600;color:${DESIGN_TOKENS.colors.inkMuted};">
@@ -276,9 +260,9 @@ export function renderSceneTemplate(scene, context = {}) {
   } else if (t === 'tech_stack') {
     const rawTechs = scene.technologies || [];
     const partitioned = techRegistry ? techRegistry.partitionByContext(rawTechs) : { core: rawTechs, supporting: [] };
-    const shown = [...partitioned.core].slice(0, 6);
+    const shown = [...partitioned.core,...partitioned.supporting].slice(0, 6);
     if (partitioned.supporting.length > 0 && shown.length < 6) {
-      warnings.push(`${partitioned.supporting.length} non-core (example/dev/test) technologies kept visually separated.`);
+      warnings.push(`${partitioned.supporting.length} non-core (example/dev/test) technologies explicitly labelled.`);
     }
     const cols = Math.min(3, Math.max(1, shown.length));
     bodyHtml = `
@@ -286,10 +270,10 @@ export function renderSceneTemplate(scene, context = {}) {
         ${shown.map((tech, i) => {
           const logo = techRegistry ? techRegistry.resolve(tech.name) : { isFallback: true, initials: (tech.name || '?').slice(0, 2).toUpperCase(), hex: DESIGN_TOKENS.colors.teal };
           const iconHtml = logo.path
-            ? `<img src="${escapeHtml(logo.path)}" alt="${escapeHtml(tech.name)}" style="width:56px;height:56px;object-fit:contain;" />`
+            ? `<img src="${escapeHtml(logo.path)}" alt="${escapeHtml(tech.name)}" style="width:92px;height:92px;object-fit:contain;" />`
             : `<div style="width:56px;height:56px;border-radius:14px;background:${DESIGN_TOKENS.colors.tealSoft};border:3px solid ${DESIGN_TOKENS.colors.ink};display:flex;align-items:center;justify-content:center;font-weight:800;font-size:21px;color:${DESIGN_TOKENS.colors.teal};">${escapeHtml(logo.initials)}</div>`;
           const ctxLabel = tech.context === 'core_runtime' ? 'Core Runtime' : String(tech.context || 'Core').replace(/_/g, ' ');
-          return `<div class="rs-card" id="${scene.scene_id}-tech-${i}" style="padding:28px 30px;display:flex;flex-direction:column;gap:14px;opacity:0;background:#fffdf5;">
+          return `<div id="${scene.scene_id}-tech-${i}" style="padding:26px 20px;display:flex;flex-direction:column;gap:20px;opacity:.18;border-left:4px solid transparent;">
             <div style="display:flex;align-items:center;gap:16px;">
               ${iconHtml}
               <div>
@@ -301,146 +285,99 @@ export function renderSceneTemplate(scene, context = {}) {
           </div>`;
         }).join('')}
       </div>
-      ${renderBeatStripHtml(scene.scene_id, beats)}
-      ${partitioned.supporting.length ? `<div class="rs-version-note" style="left:540px;bottom:92px;">Excluded from core stack: ${partitioned.supporting.map((s) => `${escapeHtml(s.name)} (${escapeHtml(s.context)})`).join(', ')}</div>` : ''}`;
+      <div style="position:absolute;left:540px;top:200px;font-size:20px;font-weight:800;color:#1a535c;">Implementation and supporting tools</div>`;
 
-    shown.forEach((_, i) => {
-      const at = Number((tStart(scene, 0.35 + i * Math.max(0.8, Math.min(4.0, (duration * 0.45) / Math.max(1, shown.length))))).toFixed(3));
-      animLines.push(`tl.fromTo('#${scene.scene_id}-tech-${i}', { opacity: 0, y: 22, scale: 0.94 }, { opacity: 1, y: 0, scale: 1, duration: 0.45, ease: 'back.out(1.4)', immediateRender: false }, ${at});`);
+    shown.forEach((tech, i) => {
+      const hit=beats.find(b=>b.target_id===tech.name || b.title===tech.name);
+      const at = hit ? beatAt(scene,hit,i,shown.length) : Number((tStart(scene, 0.35 + i * Math.max(0.8, Math.min(4.0, (duration * 0.45) / Math.max(1, shown.length))))).toFixed(3));
+      focusCues.push({id:tech.name,at:at-Number(scene.video_start_seconds||0),action:'highlight',x:540+(i%cols+.5)*(1280/cols),y:330+Math.floor(i/cols)*300});
+      animLines.push(`tl.fromTo('#${scene.scene_id}-tech-${i}', { opacity: .18, y: 22, scale: 0.94 }, { opacity: 1, y: 0, scale: 1, duration: 0.45, ease: 'back.out(1.4)', immediateRender: false }, ${at});`);
       animLines.push(`tl.to('#${scene.scene_id}-tech-${i}', { borderColor: '${DESIGN_TOKENS.colors.amber}', duration: 0.25 }, ${at});`);
       if (i > 0) {
-        animLines.push(`tl.to('#${scene.scene_id}-tech-${i - 1}', { borderColor: '${DESIGN_TOKENS.colors.ink}', duration: 0.25 }, ${at});`);
+        animLines.push(`tl.to('#${scene.scene_id}-tech-${i - 1}', { borderColor: 'transparent', duration: 0.25 }, ${at});`);
       }
     });
-    appendBeatStripAnimations(animLines, scene, beats);
+    // Technology tiles have their own timed highlights; no beat-strip cards are rendered.
   } else if (t === 'diagram_overview' || t === 'diagram_focus') {
-    const focusIds = scene.focus_component_ids || [];
-    const groupComps = Array.isArray(scene.group_components) ? scene.group_components.slice(0, 6) : [];
-    const hasSideCards = t === 'diagram_focus' && groupComps.length > 0;
-    const fullVp = { width: 1760, height: 670 };
-    const splitVp = { width: 1120, height: 670 };
-    const vp = hasSideCards ? splitVp : (hideMascot ? fullVp : { width: 1280, height: 660 });
-    const leftX = hasSideCards ? 70 : (hideMascot ? 80 : 540);
-    // Start with ONLY neutral/dim styling when stepping through single components dynamically
-    const rendered = renderArchitectureDiagram(architectureArtifact || { components: [], mermaid_source: '' }, {
-      highlightComponentIds: hasSideCards ? [] : focusIds,
-      dimUnrelated: t === 'diagram_focus' && !hasSideCards,
-      idPrefix: `${scene.scene_id}-d`,
-    });
+    // Full-width architecture stage. Component teaching notes live underneath
+    // the map instead of shrinking the diagram into a tiny side panel.
+    const groupComps=Array.isArray(scene.group_components)?scene.group_components:[];
+    const hasNotes=t==='diagram_focus'&&groupComps.length>0;
+    const vp={width:1792,height:hasNotes?570:704},leftX=64,topY=190;
+    const prefix=`${scene.scene_id}-d`;
+    const rendered=renderArchitectureDiagram(architectureArtifact||{components:[],mermaid_source:''},{idPrefix:prefix});
     warnings.push(...rendered.sanitization.warnings);
-    const targetNodeIds = focusIds.map((cid) => rendered.mapping.compToNode[cid] || cid);
-    const overviewFull = computeCameraTransform(rendered.layout, [], fullVp);
-    const camSplit = computeCameraTransform(rendered.layout, t === 'diagram_focus' ? targetNodeIds : [], splitVp);
-
-    // Build adjacency map from architectureArtifact.connections so we highlight ONLY active component + direct neighbors
-    const connList = Array.isArray(architectureArtifact?.connections) ? architectureArtifact.connections : [];
-    const nodeToComp = rendered.mapping.nodeToComp || {};
-    const compToNode = rendered.mapping.compToNode || {};
-    const allNodeIds = Object.keys(rendered.layout.nodeBoxes || {});
-
-    const cleanDesc = (gc, fileName) => {
-      const raw = String(gc.description || '').replace(/`/g, '').trim();
-      if (!raw || raw.includes('/') || raw.toLowerCase() === fileName.toLowerCase()) {
-        return `Handles ${gc.name.toLowerCase()} inside this group.`;
+    const full=computeCameraTransform(rendered.layout,[],vp);
+    const nodes=Object.values(rendered.layout.nodeBoxes||{});
+    const byId=new Map(nodes.map(n=>[n.id,n]));
+    const nodeId=cid=>rendered.mapping.compToNode[cid]||cid;
+    const clean=x=>String(x||'').replace(/\s*[-\u2013\u2014]\s*evidence:[^)]+/g,'').replace(/\s+\)/g,')').trim();
+    const brief=(v,limit)=>String(v||'').length>limit?String(v).slice(0,limit-1).replace(/\s+\S*$/,'')+'…':String(v||'');
+    const notes=hasNotes?`<div id="${scene.scene_id}-notes" style="position:absolute;left:350px;top:790px;width:1506px;height:232px;border-top:3px solid #d97706;">
+      ${groupComps.map((c,i)=>`<div id="${scene.scene_id}-gc-${i}" style="position:absolute;inset:0;padding:12px 14px;opacity:0;display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:26px;">
+        <div><div style="font-size:27px;font-weight:900;color:#1e2022;">${escapeHtml(c.name)}</div><div style="font-size:16px;font-weight:700;color:#1a535c;">${escapeHtml((c.source_paths||[])[0]||'External actor')}</div><div style="font-size:19px;line-height:1.27;color:#1e2022;margin-top:6px;">${escapeHtml(brief(c.description,340))}</div></div>
+        <div><div style="font-size:16px;font-weight:900;color:#1a535c;text-transform:uppercase;">Receives from</div><div style="font-size:19px;line-height:1.25;">${escapeHtml(brief((c.called_from||[]).map(clean).join(' • ')||'No incoming connection shown',285))}</div></div>
+        <div><div style="font-size:16px;font-weight:900;color:#1a535c;text-transform:uppercase;">Connects to</div><div style="font-size:19px;line-height:1.25;">${escapeHtml(brief((c.sends_data_to||[]).map(clean).join(' • ')||'No outgoing connection shown',285))}</div></div>
+      </div>`).join('')}
+      </div>`:'';
+    bodyHtml=`<div id="${scene.scene_id}-diag-box" data-map-layout="full-width" style="position:absolute;left:${leftX}px;top:${topY}px;width:${vp.width}px;height:${vp.height}px;overflow:hidden;background:transparent;">
+       <div id="${scene.scene_id}-cam" style="width:${rendered.layout.width}px;height:${rendered.layout.height}px;transform-origin:0 0;transform:translate(${full.tx}px,${full.ty}px) scale(${full.scale});">${rendered.svg}</div>
+      </div>${notes}
+      <div class="rs-version-note" style="left:350px;bottom:15px;">Architecture source: ${escapeHtml(architectureArtifact?.provider_name||'metadata')} · Revision: ${escapeHtml(rendered.versionStatus)}${rendered.isFallback?' (metadata fallback)':''}</div>`;
+    function focus(id,at,edgeFrom=null,edgeTo=null,travel=false,edgeLabel=null){
+      const nid=nodeId(id),box=byId.get(nid);
+      if(!box||!/^[a-zA-Z0-9_.:-]+$/.test(nid))return;
+      const related=new Set([nid]);
+      for(const e of rendered.layout.edges){if(e.from===nid)related.add(e.to);if(e.to===nid)related.add(e.from);}
+      const source=nodeId(edgeFrom),dest=nodeId(edgeTo||id);
+      if(source&&byId.has(source))related.add(source);
+      const activeGroup=box.groupId;
+      for(const g of rendered.layout.groupBoxes){
+        if(!/^[a-zA-Z0-9_.:-]+$/.test(g.id))continue;
+        animLines.push(`tl.to('#${prefix}-group-${g.id} rect',{stroke:'${g.id===activeGroup?'#d97706':'#1a535c'}',strokeWidth:${g.id===activeGroup?4:2},duration:.25},${at});`);
       }
-      return raw;
-    };
-
-    const sideHtml = hasSideCards ? `
-      <div id="${scene.scene_id}-thought-wrap" style="position:absolute;left:1236px;top:236px;width:614px;height:640px;opacity:0;">
-        <!-- Trailing comic thought-bubble dots pointing toward active diagram -->
-        <div style="position:absolute;left:-44px;top:170px;width:24px;height:24px;border-radius:50%;background:#fffdf5;border:4px solid #1e2022;"></div>
-        <div style="position:absolute;left:-22px;top:138px;width:34px;height:34px;border-radius:50%;background:#fffdf5;border:4px solid #1e2022;"></div>
-        ${groupComps.map((gc, i) => {
-          const fullPath = (gc.source_paths && gc.source_paths[0]) ? gc.source_paths[0] : '';
-          const fileName = fullPath ? fullPath.split('/').pop() : gc.name;
-          const desc = cleanDesc(gc, fileName);
-          const fromTxt = (gc.called_from || []).map((s) => String(s).replace(/—\s*evidence:[^)]+/g, '').trim()).slice(0, 2).join(', ') || 'Entry point / callers';
-          const toTxt = (gc.sends_data_to || []).map((s) => String(s).replace(/—\s*evidence:[^)]+/g, '').trim()).slice(0, 2).join(', ') || 'Returns to caller';
-          return `<div id="${scene.scene_id}-gc-${i}" style="position:absolute;inset:0;padding:34px 36px;background:#fffdf5;border:5px solid #1e2022;border-radius:42px;box-shadow:8px 8px 0 rgba(30,32,34,0.14);opacity:${i === 0 ? 1 : 0};display:flex;flex-direction:column;gap:18px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
-              <div style="font-size:34px;font-weight:900;color:${DESIGN_TOKENS.colors.ink};">${escapeHtml(fileName)}</div>
-              <span style="padding:5px 14px;border-radius:14px;background:${DESIGN_TOKENS.colors.amberSoft};border:2px solid #f59e0b;font-size:15px;font-weight:800;color:#92400e;">${i + 1} / ${groupComps.length}</span>
-            </div>
-            ${fullPath ? `<div style="font-family:${DESIGN_TOKENS.typography.monoFont};font-size:17px;font-weight:700;color:${DESIGN_TOKENS.colors.teal};background:#e6f4f1;padding:6px 14px;border-radius:12px;align-self:flex-start;">${escapeHtml(fullPath)}</div>` : ''}
-            <div style="margin-top:4px;">
-              <div style="font-size:14px;font-weight:800;color:${DESIGN_TOKENS.colors.amberDark};text-transform:uppercase;letter-spacing:0.6px;">What it does</div>
-              <div style="font-size:23px;font-weight:700;color:${DESIGN_TOKENS.colors.ink};line-height:1.34;margin-top:4px;">${escapeHtml(desc)}</div>
-            </div>
-            <div>
-              <div style="font-size:14px;font-weight:800;color:${DESIGN_TOKENS.colors.teal};text-transform:uppercase;letter-spacing:0.6px;">Gets called from</div>
-              <div style="font-size:19px;font-weight:600;color:${DESIGN_TOKENS.colors.inkMuted};line-height:1.34;margin-top:4px;">${escapeHtml(fromTxt)}</div>
-            </div>
-            <div>
-              <div style="font-size:14px;font-weight:800;color:${DESIGN_TOKENS.colors.teal};text-transform:uppercase;letter-spacing:0.6px;">Sends data to</div>
-              <div style="font-size:19px;font-weight:600;color:${DESIGN_TOKENS.colors.inkMuted};line-height:1.34;margin-top:4px;">${escapeHtml(toTxt)}</div>
-            </div>
-          </div>`;
-        }).join('')}
-      </div>` : '';
-
-    bodyHtml = `
-      <div class="rs-card" id="${scene.scene_id}-diag-box" style="position:absolute;left:${leftX}px;top:228px;width:${hasSideCards ? fullVp.width : vp.width}px;height:${vp.height}px;overflow:hidden;background:#fffdf5;">
-        <div id="${scene.scene_id}-cam" style="width:${rendered.layout.width}px;height:${rendered.layout.height}px;transform-origin:0 0;transform:translate(${overviewFull.tx}px, ${overviewFull.ty}px) scale(${overviewFull.scale});">
-          ${rendered.svg}
-        </div>
-      </div>
-      ${sideHtml}
-      <div class="rs-version-note">Source: ${escapeHtml(architectureArtifact?.provider_name || 'unavailable')} · Commit version status: ${escapeHtml(rendered.versionStatus)}${rendered.isFallback ? ' (metadata fallback)' : ''}</div>`;
-
-    animLines.push(`tl.fromTo('#${scene.scene_id}-cam', { opacity: 0 }, { opacity: 1, duration: 0.4, immediateRender: false }, ${tStart(scene, 0.06)});`);
-
-    if (t === 'diagram_focus' && camSplit.focusBox) {
-      if (hasSideCards) {
-        // 1. Start full width overview -> smoothly shrink diagram box to make space for thought bubble -> zoom in
-        const openAt = Number(tStart(scene, 0.9).toFixed(3));
-        animLines.push(`tl.to('#${scene.scene_id}-diag-box', { width: ${splitVp.width}, duration: 0.65, ease: 'power2.inOut' }, ${openAt});`);
-        animLines.push(`tl.to('#${scene.scene_id}-cam', { x: ${camSplit.tx}, y: ${camSplit.ty}, scale: ${camSplit.scale}, duration: 0.85, ease: 'power2.inOut' }, ${openAt});`);
-        animLines.push(`tl.fromTo('#${scene.scene_id}-thought-wrap', { opacity: 0, x: 40, scale: 0.94 }, { opacity: 1, x: 0, scale: 1, duration: 0.5, ease: 'back.out(1.5)', immediateRender: false }, ${Number((openAt + 0.35).toFixed(3))});`);
-
-        // 2. Highlight ONLY the active component + its directly connected components as each one is explained!
-        const slot = (duration - 3.2) / Math.max(1, groupComps.length);
-        groupComps.forEach((gc, i) => {
-          const at = Number(tStart(scene, 1.3 + i * slot).toFixed(3));
-          const activeCid = gc.component_id;
-          const activeNid = compToNode[activeCid];
-          const connectedCids = new Set([activeCid]);
-          connList.forEach((cn) => {
-            if (cn.source_component_id === activeCid) connectedCids.add(cn.target_component_id);
-            if (cn.target_component_id === activeCid) connectedCids.add(cn.source_component_id);
-          });
-
-          if (i > 0) {
-            animLines.push(`tl.to('#${scene.scene_id}-gc-${i - 1}', { opacity: 0, duration: 0.25 }, ${at});`);
-            animLines.push(`tl.fromTo('#${scene.scene_id}-gc-${i}', { opacity: 0, scale: 0.92, y: 14 }, { opacity: 1, scale: 1, y: 0, duration: 0.38, ease: 'back.out(1.5)', immediateRender: false }, ${at});`);
-          }
-          // Swap node highlights: active=amber glow, direct neighbors=teal focus, everything else=dimmed
-          allNodeIds.forEach((nid) => {
-            const cid = nodeToComp[nid];
-            const elSel = `#${scene.scene_id}-d-node-${nid}`;
-            if (nid === activeNid || (cid && cid === activeCid)) {
-              animLines.push(`tl.to('${elSel}', { opacity: 1, duration: 0.28 }, ${at});`);
-              animLines.push(`tl.to('${elSel} rect', { stroke: '#f59e0b', strokeWidth: 7, fill: '#fef3c7', duration: 0.28 }, ${at});`);
-            } else if (cid && connectedCids.has(cid)) {
-              animLines.push(`tl.to('${elSel}', { opacity: 0.95, duration: 0.28 }, ${at});`);
-              animLines.push(`tl.to('${elSel} rect', { stroke: '#1a535c', strokeWidth: 5, fill: '#e6f4f1', duration: 0.28 }, ${at});`);
-            } else {
-              animLines.push(`tl.to('${elSel}', { opacity: 0.22, duration: 0.28 }, ${at});`);
-              animLines.push(`tl.to('${elSel} rect', { stroke: '#64748b', strokeWidth: 2, fill: '#ffffff', duration: 0.28 }, ${at});`);
-            }
-          });
-        });
-
-        // 3. Clean zoom-out & hide thought bubble at the end
-        if (duration > 8) {
-          const closeAt = Number(tStart(scene, duration - 1.5).toFixed(3));
-          animLines.push(`tl.to('#${scene.scene_id}-thought-wrap', { opacity: 0, x: 30, duration: 0.35 }, ${closeAt});`);
-          animLines.push(`tl.to('#${scene.scene_id}-diag-box', { width: ${fullVp.width}, duration: 0.65, ease: 'power2.inOut' }, ${closeAt});`);
-          animLines.push(`tl.to('#${scene.scene_id}-cam', { x: ${overviewFull.tx}, y: ${overviewFull.ty}, scale: ${overviewFull.scale}, duration: 0.85, ease: 'power2.inOut' }, ${closeAt});`);
+      // Small maps stay entirely visible; large architectures zoom to the active
+      // node plus direct neighbors, respecting every requested node's bounds.
+      const camera=rendered.isLargeDiagram?computeCameraTransform(rendered.layout,[...related],vp,{padding:60,maxScale:2,minScale:0}):full;
+      if(rendered.isLargeDiagram)animLines.push(`tl.to('#${scene.scene_id}-cam',{x:${camera.tx},y:${camera.ty},scale:${camera.scale},duration:.7,ease:'power2.inOut'},${at});`);
+      for(const n of nodes){
+        if(!/^[a-zA-Z0-9_.:-]+$/.test(n.id))continue;
+        const active=n.id===nid,near=related.has(n.id);
+        animLines.push(`tl.to('#${prefix}-node-${n.id}',{opacity:${active||near?1:.6},duration:.22},${at});`);
+        animLines.push(`tl.to('#${prefix}-node-${n.id} .rs-arch-node-shape',{stroke:'${active?'#d97706':near?'#1a535c':'#1e2022'}',strokeWidth:${active?6:near?4:2.8},fill:'${active?'#fef3c7':near?'#e3f1f2':'#fffdf5'}',duration:.22},${at});`);
+      }
+      rendered.layout.edges.forEach((e,i)=>{
+        const exact=travel&&e.from===source&&e.to===dest&&(!edgeLabel||String(e.label||'').toLowerCase().includes(String(edgeLabel).toLowerCase()));
+        const active=travel?exact:(e.from===nid||e.to===nid);
+        animLines.push(`tl.to('#${prefix}-edge-${i}',{opacity:${active?1:.38},stroke:'${active?'#d97706':'#1a535c'}',strokeWidth:${active?5:2.6},duration:.25},${at});`);
+        const p=rendered.edgePaths[i];if(!exact||!p)return;
+        const pulseAt=Number((at+.16).toFixed(3)),pulseDur=.88;
+        animLines.push(`tl.set('#${prefix}-pulse-${i}',{opacity:1,x:${p.start.x},y:${p.start.y}},${pulseAt});`);
+        for(let k=1;k<=12;k++){const u=k/12,q=1-u;const x=q*q*p.start.x+2*q*u*p.control.x+u*u*p.end.x,y=q*q*p.start.y+2*q*u*p.control.y+u*u*p.end.y;
+          animLines.push(`tl.to('#${prefix}-pulse-${i}',{x:${x.toFixed(2)},y:${y.toFixed(2)},duration:${(pulseDur/12).toFixed(4)},ease:'none'},${(pulseAt+(k-1)*pulseDur/12).toFixed(3)});`);}
+        animLines.push(`tl.to('#${prefix}-pulse-${i}',{opacity:0,duration:.16},${(pulseAt+pulseDur).toFixed(3)});`);
+      });
+      focusCues.push({id,at:at-Number(scene.video_start_seconds||0),action:travel?'trace_edge':'highlight',x:leftX+camera.tx+box.cx*camera.scale,y:topY+camera.ty+box.cy*camera.scale});
+    }
+    if(t==='diagram_overview'){
+      const explicit=beats.filter(b=>b.target_id&&byId.has(nodeId(b.target_id)));
+      if(explicit.length){
+        explicit.forEach((b,i)=>focus(b.target_id,beatAt(scene,b,i,explicit.length),b.properties?.edge_from,b.properties?.edge_to,b.action==='trace_edge',b.properties?.edge_label));
+      }else{
+        const cues=narrationFocusCues(nodes.map(n=>({id:n.id,label:n.label})),scene.subtitles||[],{duration});
+        cues.forEach(c=>focus(c.id,tStart(scene,c.at)));
+      }
+    }else{
+      const comps=groupComps.length?groupComps:(scene.focus_component_ids||[]).map(id=>({component_id:id,name:byId.get(nodeId(id))?.label||id}));
+      comps.forEach((c,i)=>{
+        const b=beats.find(b=>b.target_id===c.component_id);
+        const inferred=narrationFocusCues([{id:c.component_id,label:c.name}],scene.subtitles||[],{duration});
+        const at=b?beatAt(scene,b,i,comps.length):tStart(scene,inferred[0]?.at??.6+i*(duration-.9)/Math.max(1,comps.length));
+        if(hasNotes){
+          groupComps.forEach((_,j)=>animLines.push(`tl.to('#${scene.scene_id}-gc-${j}',{opacity:${i===j?1:0},duration:.25},${at});`));
         }
-      } else {
-        animLines.push(`tl.fromTo('#${scene.scene_id}-cam', { x: ${overviewFull.tx}, y: ${overviewFull.ty}, scale: ${overviewFull.scale} }, { x: ${camSplit.tx}, y: ${camSplit.ty}, scale: ${camSplit.scale}, duration: 0.9, ease: 'power2.inOut', immediateRender: false }, ${tStart(scene, 0.45)});`);
-      }
+        focus(c.component_id,at);
+      });
     }
   } else if (t === 'user_flow') {
     const steps = (Array.isArray(scene.flow_steps) && scene.flow_steps.length ? scene.flow_steps : (scene.visual_elements || [])).slice(0, 5);
@@ -449,15 +386,18 @@ export function renderSceneTemplate(scene, context = {}) {
       <div style="position:absolute;left:540px;top:276px;width:1280px;display:flex;align-items:stretch;justify-content:space-between;gap:14px;">
         ${steps.map((st, i) => {
           const doodle = doodleRegistry ? doodleRegistry.resolve(st.doodle || st.label || st.content, st.label) : null;
-          const img = doodle?.path ? `<img src="${escapeHtml(doodle.path)}" alt="${escapeHtml(st.label || st.content)}" style="width:70px;height:70px;" />` : '';
-          const arrowHtml = i < cols - 1 ? `<div id="${scene.scene_id}-arr-${i}" style="display:flex;align-items:center;font-size:40px;font-weight:900;color:${DESIGN_TOKENS.colors.amber};opacity:0.25;">→</div>` : '';
+          const img = doodle?.path ? `<img src="${escapeHtml(doodle.path)}" alt="${escapeHtml(st.label || st.content)}" style="width:112px;height:112px;" />` : '';
+          const arrowHtml = i < cols - 1 ? `<svg id="${scene.scene_id}-arr-${i}" width="46" height="36" viewBox="0 0 56 36" fill="none" style="align-self:center;flex-shrink:0;opacity:.26"><path d="M2 18 L48 18 M38 9 L49 18 L38 27" stroke="#d97706" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`: '';
           const valBadge = st.value_example
-            ? `<div style="margin-top:6px;padding:4px 10px;border-radius:8px;background:${DESIGN_TOKENS.colors.tealSoft};border:2px solid ${DESIGN_TOKENS.colors.teal};font-family:${DESIGN_TOKENS.typography.monoFont};font-size:15px;font-weight:800;color:${DESIGN_TOKENS.colors.teal};">${escapeHtml(st.value_example)}</div>`
+            ? `<div style="margin-top:6px;padding:4px 10px;background:#e6f4f1;border-radius:8px;font-family:${DESIGN_TOKENS.typography.monoFont};font-size:15px;font-weight:800;color:${DESIGN_TOKENS.colors.teal};">${escapeHtml(st.value_example)}</div>`
             : '';
-          return `<div class="rs-card" id="${scene.scene_id}-step-${i}" style="flex:1;padding:24px 16px;text-align:center;min-height:285px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;opacity:0.22;background:#fffdf5;">
+          return `<div id="${scene.scene_id}-step-${i}" style="flex:1;padding:24px 18px;text-align:center;min-height:285px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;opacity:0.26;background:#fffdf5;border:3.5px solid ${DESIGN_TOKENS.colors.ink};border-radius:20px;box-shadow:5px 5px 0 rgba(30,32,34,0.12);position:relative;">
+            <div id="${scene.scene_id}-step-focus-${i}" style="position:absolute;inset:-6px;border:5px dashed #d97706;border-radius:24px;opacity:0;pointer-events:none;"></div>
             <div style="font-size:14px;font-weight:800;color:${DESIGN_TOKENS.colors.teal};letter-spacing:0.6px;">STEP ${String(i + 1).padStart(2, '0')}</div>
-            ${img}
-            <div style="font-size:25px;font-weight:800;color:${DESIGN_TOKENS.colors.ink};line-height:1.18;">${escapeHtml(st.label || st.content || '')}</div>
+            <div style="position:relative;width:116px;height:116px;display:grid;place-items:center;">
+              ${img}
+            </div>
+            <div id="${scene.scene_id}-step-label-${i}" style="font-size:24px;font-weight:800;color:${DESIGN_TOKENS.colors.ink};line-height:1.18;">${escapeHtml(st.label || st.content || '')}</div>
             ${st.description ? `<div style="font-size:17px;font-weight:600;color:${DESIGN_TOKENS.colors.inkMuted};line-height:1.25;">${escapeHtml(st.description)}</div>` : ''}
             ${valBadge}
           </div>${arrowHtml}`;
@@ -465,18 +405,24 @@ export function renderSceneTemplate(scene, context = {}) {
       </div>
       ${renderBeatStripHtml(scene.scene_id, beats)}`;
 
-    // Activate steps across the actual narration duration (using beat timestamps when present)
-    steps.forEach((_, i) => {
-      const matchingBeat = beats.find((b) => Number(b?.target_step_index) === i);
-      const at = matchingBeat
-        ? beatAt(scene, matchingBeat, i, cols)
-        : Number(tStart(scene, 0.35 + i * Math.max(1.2, (duration * 0.78) / cols)).toFixed(3));
-      animLines.push(`tl.to('#${scene.scene_id}-step-${i}', { opacity: 1, y: -6, scale: 1.04, borderColor: '${DESIGN_TOKENS.colors.amber}', backgroundColor: '${DESIGN_TOKENS.colors.amberSoft}', duration: 0.4, ease: 'back.out(1.4)' }, ${at});`);
-      if (i > 0) {
-        animLines.push(`tl.to('#${scene.scene_id}-step-${i - 1}', { y: 0, scale: 1.0, borderColor: '${DESIGN_TOKENS.colors.ink}', backgroundColor: '#fffdf5', duration: 0.35 }, ${at});`);
-        animLines.push(`tl.to('#${scene.scene_id}-arr-${i - 1}', { opacity: 1, duration: 0.3 }, ${at});`);
-      }
-    });
+    const explicit=beats.filter(b=>b.target_step_index!=null && Number.isInteger(Number(b.target_step_index)) && Number(b.target_step_index)<cols)
+      .map((b,i)=>({id:String(b.target_step_index),at:beatAt(scene,b,i,beats.length)-Number(scene.video_start_seconds||0),action:'highlight'}));
+    const inferred=narrationFocusCues(steps.map((s,i)=>({id:String(i),label:s.label||s.content,aliases:[s.value_example||'']})),scene.subtitles||[],{duration});
+    const cues=mergeFocusCues(explicit,inferred,duration);
+    if(!cues.length)steps.forEach((_,i)=>cues.push({id:String(i),at:.35+i*Math.max(.5,(duration*.77)/cols),origin:'sequence'}));
+    const visited=new Set();
+    for(const cue of cues){
+      const i=Number(cue.id),at=tStart(scene,cue.at);
+      if(i<0||i>=cols)continue;
+      visited.add(i);
+      steps.forEach((_,j)=>{
+        animLines.push(`tl.to('#${scene.scene_id}-step-${j}',{opacity:${i===j?1:visited.has(j)?.76:.28},y:${i===j?-8:0},duration:.3},${at});`);
+        animLines.push(`tl.to('#${scene.scene_id}-step-focus-${j}',{opacity:${i===j?1:0},duration:.3},${at});`);
+        animLines.push(`tl.to('#${scene.scene_id}-step-label-${j}',{color:'${i===j?'#a14a06':'#1e2022'}',duration:.25},${at});`);
+        if(j<cols-1&&visited.has(j)&&visited.has(j+1))animLines.push(`tl.to('#${scene.scene_id}-arr-${j}',{opacity:1,duration:.35},${at});`);
+      });
+      focusCues.push({...cue,action:'highlight',x:540+(i+.5)*1280/cols,y:425});
+    }
     appendBeatStripAnimations(animLines, scene, beats);
   } else if (t === 'code_walkthrough') {
     const snippet = scene.code_snippet;
@@ -489,24 +435,31 @@ export function renderSceneTemplate(scene, context = {}) {
       const lines = String(snippet.code).replace(/\r\n/g, '\n').split('\n').slice(0, 20);
       const richBeats = beats.filter((b) => b && (b.title || b.detail || b.equation || (b.highlight_lines && b.highlight_lines.length)));
       const hasSidePanel = richBeats.length > 0;
-      const codeWidth = hasSidePanel ? 1160 : 1760;
+      richBeats.forEach((b,i)=>{
+        if(b.highlight_lines?.length){
+          const line=Math.min(...b.highlight_lines);
+          focusCues.push({id:`line-${line}`,at:beatAt(scene,b,i,richBeats.length)-Number(scene.video_start_seconds||0),action:'highlight_code_lines',x:850,y:285+Math.max(0,Math.min(15,line-startLine))*29});
+        }
+      });
+      const codeWidth = hasSidePanel ? 1040 : 1440;
+      const codeFont=Math.max(20,Math.min(30,Math.floor(560/(Math.max(8,lines.length)*1.4))));
 
       bodyHtml = `
-        <div class="rs-card" style="position:absolute;left:80px;top:228px;width:${codeWidth}px;min-height:560px;overflow:hidden;background:#fcfaf2;">
+        <div class="rs-card" style="position:absolute;left:380px;top:228px;width:${codeWidth}px;min-height:560px;overflow:hidden;background:#fcfaf2;">
           <div style="padding:14px 26px;background:${DESIGN_TOKENS.colors.teal};color:#fff;font-family:${DESIGN_TOKENS.typography.monoFont};font-size:20px;font-weight:700;display:flex;justify-content:space-between;">
             <span>${escapeHtml(snippet.path || 'source.py')}</span>
             <span style="opacity:0.85;">pinned commit: ${escapeHtml(String(snippet.commit_sha || 'verified').slice(0, 12))}</span>
           </div>
-          <pre style="margin:0;padding:24px 26px;font-family:${DESIGN_TOKENS.typography.monoFont};font-size:25px;line-height:1.58;overflow:hidden;">${lines.map((ln, idx) => {
+          <pre style="margin:0;padding:24px 26px;font-family:${DESIGN_TOKENS.typography.monoFont};font-size:${codeFont}px;line-height:1.4;overflow:hidden;color:#1e2022;font-weight:600;">${lines.map((ln, idx) => {
             const num = startLine + idx;
             const hi = hiLines.has(num);
-            return `<div id="${scene.scene_id}-line-${num}" class="rs-code-line" style="display:flex;gap:20px;padding:3px 12px;border-radius:6px;background:${hi ? DESIGN_TOKENS.colors.amberSoft : 'transparent'};border-left:5px solid ${hi ? DESIGN_TOKENS.colors.amber : 'transparent'};"><span style="color:#9ca3af;user-select:none;min-width:44px;text-align:right;">${num}</span><span>${highlightCodeLine(ln, snippet.language || 'python')}</span></div>`;
+            return `<div id="${scene.scene_id}-line-${num}" class="rs-code-line" style="display:flex;gap:20px;padding:3px 12px;border-radius:6px;background:${hi ? DESIGN_TOKENS.colors.amberSoft : 'transparent'};border-left:5px solid ${hi ? DESIGN_TOKENS.colors.amber : 'transparent'};"><span style="color:#9ca3af;user-select:none;min-width:44px;text-align:right;">${num}</span><span style="white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;">${highlightCodeLine(ln, snippet.language || 'python')}</span></div>`;
           }).join('')}</pre>
         </div>
         ${hasSidePanel ? `
-          <div style="position:absolute;left:1272px;top:228px;width:568px;min-height:560px;display:flex;flex-direction:column;gap:18px;">
+          <div style="position:absolute;left:1450px;top:228px;width:400px;min-height:560px;display:flex;flex-direction:column;gap:18px;">
             ${richBeats.slice(0, 4).map((b, i) => `
-              <div class="rs-card" id="${scene.scene_id}-note-${i}" style="padding:22px 24px;opacity:${i === 0 ? 1 : 0.28};background:${i === 0 ? DESIGN_TOKENS.colors.amberSoft : '#fffdf5'};border-left:8px solid ${i === 0 ? DESIGN_TOKENS.colors.amber : DESIGN_TOKENS.colors.teal};">
+              <div class="rs-open-note" id="${scene.scene_id}-note-${i}" style="padding:22px 24px;opacity:${i === 0 ? 1 : 0.28};background:${i === 0 ? DESIGN_TOKENS.colors.amberSoft : '#fffdf5'};border-left:8px solid ${i === 0 ? DESIGN_TOKENS.colors.amber : DESIGN_TOKENS.colors.teal};">
                 <div style="font-size:15px;font-weight:800;color:${DESIGN_TOKENS.colors.teal};text-transform:uppercase;">${escapeHtml(b.title || `Key Detail ${i + 1}`)}</div>
                 <div style="font-size:22px;font-weight:700;color:${DESIGN_TOKENS.colors.ink};line-height:1.3;margin-top:6px;">${escapeHtml(b.detail || '')}</div>
                 ${b.equation ? `<div style="margin-top:10px;display:inline-block;padding:6px 12px;border-radius:8px;background:#fff;border:2px solid ${DESIGN_TOKENS.colors.ink};font-family:${DESIGN_TOKENS.typography.monoFont};font-size:19px;font-weight:800;color:${DESIGN_TOKENS.colors.teal};">${escapeHtml(b.equation)}</div>` : ''}
@@ -528,7 +481,7 @@ export function renderSceneTemplate(scene, context = {}) {
           lines.forEach((_, idx) => {
             const num = startLine + idx;
             const isHi = activeSet.has(num);
-            animLines.push(`tl.to('#${scene.scene_id}-line-${num}', { backgroundColor: '${isHi ? DESIGN_TOKENS.colors.amberSoft : 'transparent'}', borderLeftColor: '${isHi ? DESIGN_TOKENS.colors.amber : 'transparent'}', opacity: ${isHi ? 1 : 0.48}, duration: 0.3 }, ${at});`);
+            animLines.push(`tl.to('#${scene.scene_id}-line-${num}', { backgroundColor: '${isHi ? DESIGN_TOKENS.colors.amberSoft : 'transparent'}', borderLeftColor: '${isHi ? DESIGN_TOKENS.colors.amber : 'transparent'}', opacity: ${isHi ? 1 : 0.76}, duration: 0.3 }, ${at});`);
           });
         }
       });
@@ -570,6 +523,7 @@ export function renderSceneTemplate(scene, context = {}) {
     errors: [],
     warnings,
     hideMascot,
+    focusCues,
     html: `<section class="rs-scene" id="${escapeHtml(scene.scene_id)}" data-template="${escapeHtml(t)}" style="position:absolute;inset:0;opacity:0;">\n${headerHtml}\n${bodyHtml}\n</section>`,
     script: animLines.join('\n'),
   };

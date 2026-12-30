@@ -2,6 +2,19 @@
  * Typed API client connected directly to the real RepoSketch FastAPI backend.
  */
 
+export interface CredentialStatus {
+  mode: 'server' | 'byok';
+  groq_configured: boolean;
+  gemini_configured: boolean;
+  gemini_tts_enabled: boolean;
+  storage: 'memory' | 'environment';
+  free_only_mode: boolean;
+}
+export type NarrationLanguage = 'english' | 'hinglish';
+export interface NarrationOptions {
+  languages: Array<{ id:NarrationLanguage;label:string;default_voice:string;voices:Array<{id:string;label:string}> }>;
+}
+const jobPath=(id:string,suffix='')=>`/api/videos/jobs/${encodeURIComponent(id)}${suffix}`;
 export type JobStatus =
   | 'queued'
   | 'running'
@@ -10,6 +23,14 @@ export type JobStatus =
   | 'completed_with_warnings'
   | 'failed'
   | 'cancelled';
+
+export interface GenerationError {
+  stage: string;
+  error_type: string;
+  message: string;
+  hint?: string | null;
+  retryable?: boolean;
+}
 
 export interface VideoJobSummary {
   job_id: string;
@@ -23,10 +44,11 @@ export interface VideoJobSummary {
   parent_job_id?: string | null;
   character_style: string;
   voice: string;
+  narration_language?: NarrationLanguage;
   status: JobStatus;
   current_stage: string | null;
   warnings: string[];
-  error: { stage: string; error_type: string; message: string } | null;
+  error: GenerationError | null;
   created_at: string;
   updated_at: string;
   completed_at: string | null;
@@ -59,9 +81,11 @@ export interface JobProgress {
   completed_stages: number;
   total_stages: number;
   percent_complete: number;
+  diagram_url?: string | null;
+  diagram_preview_url?: string | null;
   stages: StageResult[];
   warnings: string[];
-  error: { stage: string; error_type: string; message: string } | null;
+  error: GenerationError | null;
 }
 
 export interface ChapterItem {
@@ -130,50 +154,87 @@ export interface JobDetails {
   has_video: boolean;
 }
 
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
-  if (!res.ok) {
-    let detail = `${res.status} ${res.statusText}`;
-    try {
-      const body = await res.json();
-      if (body?.detail) detail = String(body.detail);
-    } catch {
-      // keep status text
-    }
-    throw new Error(detail);
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public retryAfterSeconds?: number) {
+    super(message);
+    this.name = 'ApiError';
   }
-  return (await res.json()) as T;
+  get retryable() { return this.status === 0 || this.status === 408 || this.status === 429 || this.status >= 500; }
+}
+
+export async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const abort = () => controller.abort();
+  if (init?.signal?.aborted) abort();
+  else init?.signal?.addEventListener('abort', abort, { once: true });
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 20000);
+  try {
+    const res = await fetch(url, { ...init, signal: controller.signal });
+    if (!res.ok) {
+      if (res.status === 401 && typeof window !== 'undefined') window.dispatchEvent(new Event('reposketch-auth-required'));
+      let detail = res.status === 429 ? 'The service is rate limiting requests. Wait and retry.'
+        : res.status >= 500 ? 'The backend or an upstream service is temporarily unavailable. Retry shortly.'
+        : res.status === 404 ? 'This resource could not be found.'
+        : res.status === 403 ? 'Access denied. Check your workspace or repository permissions.'
+        : `Request failed (HTTP ${res.status}).`;
+      try {
+        const body = await res.json();
+        if (Array.isArray(body?.detail)) detail = body.detail.map((e: {loc?: Array<string|number>; msg?: string}) =>
+          `${e.loc?.slice(1).join('.') || 'Input'}: ${e.msg || 'Invalid input'}`).join('; ');
+        else if (typeof body?.detail === 'string' && body.detail.trim()) detail = body.detail;
+      } catch { /* Keep the safe HTTP fallback for HTML/proxy errors. */ }
+      const rawRetry = res.headers.get('Retry-After');
+      const seconds = rawRetry ? Number(rawRetry) : NaN;
+      throw new ApiError(detail, res.status, Number.isFinite(seconds) && seconds > 0 ? seconds : undefined);
+    }
+    try {
+      return (await res.json()) as T;
+    } catch {
+      if (controller.signal.aborted) throw new Error('Aborted');
+      throw new ApiError('The backend returned an invalid response. Refresh or restart RepoSketch and retry.', 502);
+    }
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    if (init?.signal?.aborted) throw new DOMException('Request cancelled', 'AbortError');
+    throw new ApiError(timedOut
+      ? 'The backend took too long to respond. Check the Library before starting another job.'
+      : 'Cannot reach RepoSketch. Check that the local backend is running and retry.', 0);
+  } finally {
+    clearTimeout(timer);
+    init?.signal?.removeEventListener('abort', abort);
+  }
 }
 
 export const api = {
-  listJobs: () => requestJson<VideoJobSummary[]>('/api/videos/jobs'),
-  getJob: (jobId: string) => requestJson<VideoJobSummary>(`/api/videos/jobs/${encodeURIComponent(jobId)}`),
-  getProgress: (jobId: string) => requestJson<JobProgress>(`/api/videos/jobs/${encodeURIComponent(jobId)}/progress`),
-  getDetails: (jobId: string) => requestJson<JobDetails>(`/api/videos/jobs/${encodeURIComponent(jobId)}/details`),
+  credentialStatus:()=>requestJson<CredentialStatus>('/api/system/credentials'),
+  configureCredentials:(payload:{groq_api_key:string;gemini_api_key:string;free_tier_confirmed:boolean})=>
+    requestJson<CredentialStatus>('/api/system/credentials',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),
+  clearCredentials:()=>requestJson<CredentialStatus>('/api/system/credentials',{method:'DELETE'}),
+  narrationOptions:()=>requestJson<NarrationOptions>('/api/system/narration-options'),
+  listJobs: (signal?: AbortSignal) => requestJson<VideoJobSummary[]>('/api/videos/jobs', {signal}),
+  getProgress: (jobId: string, signal?: AbortSignal) => requestJson<JobProgress>(jobPath(jobId, '/progress'), {signal}),
+  getDetails: (jobId: string, signal?: AbortSignal) => requestJson<JobDetails>(jobPath(jobId, '/details'), {signal}),
   createJob: (payload: {
     repository_url: string;
     video_type?: string;
-    commit_sha?: string;
-    component_id?: string;
-    parent_job_id?: string;
-    character_style?: string;
     voice?: string;
-    strict_quality?: boolean;
+    narration_language?:NarrationLanguage;
+    review_diagram?:boolean;
   }) =>
     requestJson<VideoJobSummary>('/api/videos/jobs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
-  listRepoVideos: (owner: string, repo: string) =>
-    requestJson<{ owner: string; repo: string; overviews: VideoJobSummary[]; deep_dives: VideoJobSummary[] }>(
-      `/api/videos/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/videos`
-    ),
+  deleteJob: (jobId: string) => requestJson<{deleted: boolean}>(jobPath(jobId), {method: "DELETE"}),
   cancelJob: (jobId: string) =>
-    requestJson<VideoJobSummary>(`/api/videos/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' }),
+    requestJson<VideoJobSummary>(jobPath(jobId, '/cancel'), { method: 'POST' }),
+  checkDiagram: (jobId: string, signal?: AbortSignal) =>
+    requestJson<{available: boolean}>(jobPath(jobId, '/diagram/check'), { method: 'POST', signal }),
   resumeJob: (jobId: string) =>
-    requestJson<VideoJobSummary>(`/api/videos/jobs/${encodeURIComponent(jobId)}/resume`, { method: 'POST' }),
-  videoUrl: (jobId: string) => `/api/videos/jobs/${encodeURIComponent(jobId)}/video`,
-  captionsUrl: (jobId: string) => `/api/videos/jobs/${encodeURIComponent(jobId)}/captions`,
-  thumbnailUrl: (jobId: string) => `/api/videos/jobs/${encodeURIComponent(jobId)}/thumbnail`,
+    requestJson<VideoJobSummary>(jobPath(jobId, '/resume'), { method: 'POST' }),
+  videoUrl: (jobId: string) => jobPath(jobId, '/video'),
+  captionsUrl: (jobId: string) => jobPath(jobId, '/captions'),
+  thumbnailUrl: (jobId: string) => jobPath(jobId, '/thumbnail'),
 };

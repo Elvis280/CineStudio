@@ -6,9 +6,11 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 
+from backend.models.narration import NarrationLanguage
 from pydantic import BaseModel, Field
 
 from backend.models.evidence import EvidenceReference
+from backend.models.shots import VisualShot
 from backend.models.repository import RepositoryIdentity
 
 
@@ -97,6 +99,7 @@ class AnimationCue(BaseModel):
     action: AnimationAction
     target_id: str
     trigger_phrase: str | None = None
+    spoken_trigger_phrase: str | None = None
     occurrence_index: int = Field(default=0, ge=0)
     scene_event: str | None = None  # scene_start | scene_end | after_previous
     duration_hint_ms: int | None = Field(default=None, ge=100, le=30_000)
@@ -106,7 +109,8 @@ class NarrationSegment(BaseModel):
     """A single grounded spoken segment within a scene."""
 
     segment_id: str
-    text: str
+    text: str  # canonical English display script
+    spoken_text: str | None = None  # optional localized voiceover only
     evidence_ids: list[str] = Field(default_factory=list)
     uncertainty_note: str | None = None
 
@@ -116,12 +120,14 @@ class VisualBeat(BaseModel):
 
     beat_id: str
     trigger_phrase: str | None = None
+    spoken_trigger_phrase: str | None = None
     start_offset_ratio: float | None = Field(default=None, ge=0.0, le=1.0)
     action: str = "reveal"  # reveal | highlight | draw | zoom | point | compare | gesture | equation | code_focus
     target_id: str | None = None
     title: str | None = None
     detail: str | None = None
     equation: str | None = None
+    doodle: str | None = Field(default=None,max_length=48)
     highlight_lines: list[int] = Field(default_factory=list)
     target_step_index: int | None = Field(default=None, ge=0)
     character_gesture: str | None = None
@@ -142,6 +148,9 @@ class VideoScene(BaseModel):
     evidence_references: list[EvidenceReference] = Field(default_factory=list)
     visual_elements: list[VisualElement] = Field(default_factory=list)
     visual_beats: list[VisualBeat] = Field(default_factory=list)
+    shots: list[VisualShot] = Field(default_factory=list)
+    intro_padding_seconds: float = Field(default=0.28, ge=0, le=3)
+    outro_padding_seconds: float = Field(default=0.42, ge=0, le=3)
     problem_text: str | None = None
     solution_text: str | None = None
     problem_title: str | None = None
@@ -162,6 +171,10 @@ class VideoScene(BaseModel):
     @property
     def full_narration_text(self) -> str:
         return " ".join(seg.text for seg in self.narration if seg.text)
+
+    @property
+    def full_spoken_narration_text(self) -> str:
+        return " ".join(seg.spoken_text or seg.text for seg in self.narration if seg.text or seg.spoken_text)
 
 
 class VideoChapter(BaseModel):
@@ -205,6 +218,7 @@ class VideoStoryboard(BaseModel):
     """Complete renderer-ready, validated storyboard JSON artifact."""
 
     storyboard_id: str
+    narration_language: NarrationLanguage = "english"
     identity: RepositoryIdentity
     commit_sha: str
     mode: str

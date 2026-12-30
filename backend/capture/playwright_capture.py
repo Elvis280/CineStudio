@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,8 @@ from typing import Any
 from backend.capture.quality import classify_page_quality
 from backend.capture.security import UnsafeURLError, validate_public_url
 from backend.models.application import CaptureStatus, QualityClassification, ScreenshotRegion
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -243,10 +246,10 @@ class PlaywrightCaptureBackend:
             if context is not None:
                 try:
                     await context.close()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Could not close Playwright context: %s", type(exc).__name__)
             if browser is not None:
                 try:
                     await browser.close()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Could not close Playwright browser: %s", type(exc).__name__)

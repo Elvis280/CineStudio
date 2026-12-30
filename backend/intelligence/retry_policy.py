@@ -45,11 +45,14 @@ FALLBACK_ELIGIBLE_CATEGORIES = frozenset(
 
 def classify_http_error(status_code: int, body_text: str = "") -> ErrorCategory:
     lower = body_text.lower()
-    if status_code == 429:
+    if status_code == 429 or (status_code == 413 and any(h in lower for h in ('rate_limit','tokens per minute','tpm'))):
         return ErrorCategory.RATE_LIMIT
     if status_code in {401, 403}:
         return ErrorCategory.AUTH
     if status_code == 400:
+        # Groq reports invalid generated JSON as HTTP 400, not a client input error.
+        if "json_validate_failed" in lower or "failed to validate json" in lower:
+            return ErrorCategory.VALIDATION
         if any(hint in lower for hint in ("unsupported", "unknown parameter", "not supported", "unrecognized")):
             return ErrorCategory.UNSUPPORTED_PARAMETER
         return ErrorCategory.BAD_REQUEST

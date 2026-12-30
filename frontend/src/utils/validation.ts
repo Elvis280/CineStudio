@@ -38,13 +38,6 @@ export function formatDuration(seconds?: number): string {
   return `${m}:${String(rem).padStart(2, '0')}`;
 }
 
-export function formatBytes(bytes?: number): string {
-  const b = bytes || 0;
-  if (b < 1024) return `${b} B`;
-  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
-  return `${(b / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 export function formatDate(iso?: string): string {
   if (!iso) return '—';
   const d = new Date(iso);

@@ -4,30 +4,12 @@
  * seeking produces identical poses sequentially and via direct timestamp seek.
  */
 
-import { pivotStr } from './StickmanRig.js';
-
 export const STICKMAN_ANIMATION_NAMES = Object.freeze([
   'idle', 'wave', 'enter', 'exit', 'walk',
   'pointLeft', 'pointRight', 'present', 'explain', 'compare',
   'think', 'shrug', 'emphasize', 'warn', 'realize',
   'celebrate', 'sit', 'write', 'signOff',
 ]);
-
-export function registerStickmanPose(tl, sel, pose, at, duration = 0.35, ease = 'power2.out') {
-  const rot = (id, pivot, deg) => {
-    tl.to(sel(id), { rotation: deg, svgOrigin: pivotStr(pivot), duration, ease }, at);
-  };
-  if (pose.upperBody !== undefined) rot('sm-upper-body', 'hip', pose.upperBody);
-  if (pose.head !== undefined) rot('sm-head', 'neck', pose.head);
-  if (pose.armL !== undefined) rot('sm-arm-left-upper', 'shoulderLeft', pose.armL);
-  if (pose.elbowL !== undefined) rot('sm-arm-left-forearm', 'elbowLeft', pose.elbowL);
-  if (pose.armR !== undefined) rot('sm-arm-right-upper', 'shoulderRight', pose.armR);
-  if (pose.elbowR !== undefined) rot('sm-arm-right-forearm', 'elbowRight', pose.elbowR);
-  if (pose.legL !== undefined) rot('sm-leg-left-upper', 'hip', pose.legL);
-  if (pose.kneeL !== undefined) rot('sm-leg-left-lower', 'kneeLeft', pose.kneeL);
-  if (pose.legR !== undefined) rot('sm-leg-right-upper', 'hip', pose.legR);
-  if (pose.kneeR !== undefined) rot('sm-leg-right-lower', 'kneeRight', pose.kneeR);
-}
 
 export const POSE_PRESETS = Object.freeze({
   neutral:    { upperBody: 0,  head: 0,  armL: -18, elbowL: -26, armR: -6,  elbowR: 16,  legL: 0,   kneeL: 0,  legR: 0,   kneeR: 0 },

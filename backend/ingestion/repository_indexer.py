@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 from pathlib import PurePosixPath
 from urllib.parse import urlsplit
@@ -63,19 +64,21 @@ class RepositoryIndexer:
         metadata = preloaded_metadata or await self._client.get_repository_metadata(identity)
         commit_sha = metadata.commit_sha
 
-        languages = await self._client.get_languages(identity)
-        readme_text, readme_path = await self._client.get_readme(
-            identity,
-            commit_sha,
-            max_size_bytes=self._settings.max_file_size_bytes,
-        )
-
-        tree_result = await self._client.get_tree(
-            identity,
-            commit_sha,
-            max_files=self._settings.max_index_files,
-            max_subtree_requests=self._settings.max_subtree_requests,
-        )
+        reads = [
+            asyncio.create_task(self._client.get_languages(identity)),
+            asyncio.create_task(self._client.get_readme(
+                identity, commit_sha, max_size_bytes=self._settings.max_file_size_bytes)),
+            asyncio.create_task(self._client.get_tree(
+                identity, commit_sha, max_files=self._settings.max_index_files,
+                max_subtree_requests=self._settings.max_subtree_requests)),
+        ]
+        try:
+            languages, (readme_text, readme_path), tree_result = await asyncio.gather(*reads)
+        finally:
+            for task in reads:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*reads, return_exceptions=True)
         limitations = list(tree_result.limitations)
 
         files: list[RepositoryFile] = []

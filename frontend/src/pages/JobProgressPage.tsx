@@ -1,20 +1,21 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, Circle, Play, RefreshCw, XCircle } from 'lucide-react';
-import { api, JobProgress } from '../api/client';
+import { CheckCircle2, Circle, Play, RefreshCw, XCircle } from 'lucide-react';
+import { api, ApiError, JobProgress } from '../api/client';
+import { DiagramReviewPanel } from '../components/DiagramReviewPanel';
 
 const STAGE_LABELS: Record<string, string> = {
   repository_ingestion: 'Repository ingestion',
   repository_intelligence: 'Architecture & knowledge graph',
-  evidence_retrieval: 'Targeted source evidence retrieval',
-  educational_planning: 'Educational narrative planning',
-  chapter_generation: 'Chapter-level scriptwriting',
-  quality_evaluation: 'Quality evaluation & grounding',
-  audio_synthesis: 'Edge TTS narration synthesis',
-  timeline_compilation: 'Timeline & subtitle compilation',
-  composition_generation: 'Dynamic scene composition',
-  hyperframes_rendering: 'HyperFrames video rendering',
-  final_verification: 'Final MP4 verification',
+  evidence_retrieval: 'Read relevant source files',
+  educational_planning: 'Plan the explanation',
+  chapter_generation: 'Write chapters',
+  quality_evaluation: 'Check accuracy',
+  audio_synthesis: 'Generate narration',
+  timeline_compilation: 'Sync captions and scenes',
+  composition_generation: 'Animate scenes',
+  hyperframes_rendering: 'Render video',
+  final_verification: 'Verify MP4',
 };
 
 export function JobProgressPage() {
@@ -22,57 +23,127 @@ export function JobProgressPage() {
   const [progress, setProgress] = useState<JobProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [retry,setRetry]=useState(0);
+  const [autoRetrying,setAutoRetrying]=useState(false);
+  const [checking,setChecking]=useState(false);
+  const [diagramNotice,setDiagramNotice]=useState('');
+  const waitingForDiagram = progress?.status === 'paused' && progress.error?.error_type === 'DiagramRequired';
+  const diagramReady = progress?.status === 'paused' && progress.error?.error_type === 'DiagramReady';
+  function startChecking() {
+    setActionError(null);
+    setDiagramNotice('Checking for a saved diagram for up to one minute.');
+    setChecking(true);
+  }
+
+  function stopChecking() {
+    setChecking(false);
+    setDiagramNotice('Checking stopped. You can check again whenever the diagram is ready.');
+  }
+
+  useEffect(() => {
+    if (!checking || !waitingForDiagram) return;
+    const controller = new AbortController();
+    let timer: number | undefined;
+    const deadline = window.setTimeout(() => {
+      controller.abort();
+      setChecking(false);
+      setDiagramNotice('The diagram is not ready yet. Generate it in GitDiagram, then check again.');
+    }, 60000);
+    async function check() {
+      try {
+        const result = await api.checkDiagram(jobId, controller.signal);
+        if (controller.signal.aborted) return;
+        if (result.available) {
+          await api.resumeJob(jobId);
+          if (!controller.signal.aborted) {
+            setChecking(false);
+            setDiagramNotice('');
+            setRetry(v=>v+1);
+          }
+          return;
+        }
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        if (!(err instanceof ApiError) || err.status !== 503) {
+          setChecking(false);
+          setDiagramNotice(err instanceof Error ? err.message : 'Could not check GitDiagram.');
+          return;
+        }
+      }
+      if (!controller.signal.aborted) timer = window.setTimeout(check, 5000);
+    }
+    void check();
+    return () => {
+      controller.abort();
+      window.clearTimeout(deadline);
+      window.clearTimeout(timer);
+    };
+  }, [checking,waitingForDiagram,jobId]);
+
+  useEffect(() => {
+    setProgress(null); setError(null); setActionError(null); setChecking(false); setDiagramNotice('');
+  }, [jobId]);
 
   useEffect(() => {
     let timer: number | undefined;
     let active = true;
+    const controller = new AbortController();
 
     async function load() {
       try {
-        const p = await api.getProgress(jobId);
+        const p = await api.getProgress(jobId, controller.signal);
         if (!active) return;
+        if (!p || p.job_id !== jobId || !Array.isArray(p.stages) || !Array.isArray(p.warnings))
+          throw new ApiError('The backend returned an invalid job status.', 502);
         setProgress(p);
-        setError(null);
+        setError(null); setAutoRetrying(false);
         if (p.status === 'queued' || p.status === 'running') {
           timer = window.setTimeout(load, 2500);
         }
       } catch (err) {
         if (!active) return;
         setError(err instanceof Error ? err.message : 'Unable to load job progress.');
+        const canRetry = !(err instanceof ApiError) || err.retryable;
+        setAutoRetrying(canRetry);
+        if (canRetry) timer = window.setTimeout(load, Math.max(5000, (err instanceof ApiError ? err.retryAfterSeconds ?? 0 : 0)*1000));
       }
     }
     load();
     return () => {
-      active = false;
+      active = false; controller.abort();
       if (timer) window.clearTimeout(timer);
     };
-  }, [jobId]);
+  }, [jobId,retry]);
 
   async function onCancel() {
     setBusy(true);
+    setActionError(null);
     try {
       await api.cancelJob(jobId);
       setProgress(await api.getProgress(jobId));
-    } finally {
-      setBusy(false);
+    } catch(e){setActionError(e instanceof Error?e.message:'Job action failed.')}
+    finally {
+      setBusy(false); setRetry(v=>v+1);
     }
   }
 
   async function onResume() {
     setBusy(true);
+    setActionError(null);
     try {
       await api.resumeJob(jobId);
-      setProgress(await api.getProgress(jobId));
-    } finally {
-      setBusy(false);
+    } catch(e){setActionError(e instanceof Error?e.message:'Resume failed.')}
+    finally {
+      setBusy(false); setRetry(v=>v+1);
     }
   }
 
-  if (error) {
+  if (error && !progress) {
     return (
       <div className="container">
         <div className="alert alert-error">{error}</div>
-        <Link to="/library" className="btn">Back to library</Link>
+        <button className="btn" onClick={()=>{setError(null);setRetry(v=>v+1)}}>Retry</button> <Link to="/library" className="btn">Back to library</Link>
       </div>
     );
   }
@@ -85,18 +156,17 @@ export function JobProgressPage() {
   }
 
   const isDone = progress.status === 'completed' || progress.status === 'completed_with_warnings';
-  const canResume = progress.status === 'failed' || progress.status === 'paused' || progress.status === 'cancelled';
-  const canCancel = progress.status === 'queued' || progress.status === 'running';
+  const canResume = !waitingForDiagram && !diagramReady && (progress.status === 'failed' || progress.status === 'paused') && progress.error?.retryable !== false;
+  const canCancel = progress.status === 'queued' || progress.status === 'running' || waitingForDiagram || diagramReady;
 
   return (
-    <div className="container" style={{ maxWidth: 860 }}>
+    <div className="container" style={{ maxWidth: diagramReady ? 1180 : 860 }}>
       <div className="card" style={{ marginBottom: 24 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
           <div>
-            <span className="badge badge-teal mono">{progress.job_id}</span>
-            <h1 style={{ margin: '10px 0 4px' }}>Generation pipeline</h1>
+            <h1 style={{ margin: '10px 0 4px' }}>{waitingForDiagram ? 'Prepare diagram' : diagramReady ? 'Review diagram' : isDone ? 'Video ready' : 'Video generation'}</h1>
             <p style={{ margin: 0, color: 'var(--rs-ink-soft)' }}>
-              {progress.completed_stages} of {progress.total_stages} stages complete · Status: <strong>{progress.status}</strong>
+              {progress.completed_stages} of {progress.total_stages} stages complete · Status: <strong>{isDone ? 'completed' : progress.status}</strong>
             </p>
           </div>
           <div style={{ display: 'flex', gap: 10 }}>
@@ -106,37 +176,50 @@ export function JobProgressPage() {
               </Link>
             )}
             {canResume && (
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={onResume}>
+              <button type="button" className="btn btn-primary" disabled={busy || !!error} onClick={()=>void onResume()}>
                 <RefreshCw size={16} /> Resume job
               </button>
             )}
             {canCancel && (
-              <button type="button" className="btn btn-danger" disabled={busy} onClick={onCancel}>
+              <button type="button" className="btn btn-danger" disabled={busy || checking || !!error} onClick={onCancel}>
                 <XCircle size={16} /> Cancel
               </button>
             )}
           </div>
         </div>
 
-        {progress.error && (
-          <div role="alert" className="alert alert-error">
-            <strong>{progress.error.stage}:</strong> {progress.error.message}
-          </div>
+        {error && <div role="alert" className="alert alert-warn">
+          {error} Showing last known status. {autoRetrying ? 'Reconnecting automatically.' : 'Retry the connection or return to the library.'}
+          <button className="btn" onClick={()=>setRetry(v=>v+1)}>Retry connection</button>
+        </div>}
+        {actionError && <div role="alert" className="alert alert-error">{actionError}</div>}
+        {progress.status === 'paused' && !progress.error && <div className="alert alert-warn">
+          Generation was interrupted. Resume to continue from saved checkpoints.
+        </div>}
+        {(waitingForDiagram || diagramReady) && (
+          <DiagramReviewPanel
+            key={jobId + ':' + progress.error?.error_type}
+            progress={progress}
+            busy={busy || !!error}
+            checking={checking}
+            notice={diagramNotice}
+            onCheck={startChecking}
+            onStop={stopChecking}
+            onContinue={onResume}
+          />
         )}
-
-        {progress.warnings.length > 0 && (
-          <div className="alert alert-warn">
-            <strong><AlertTriangle size={14} style={{ verticalAlign: 'middle' }} /> Quality / pipeline warnings:</strong>
-            <ul style={{ margin: '6px 0 0', paddingLeft: 20 }}>
-              {progress.warnings.slice(0, 6).map((w, i) => (
-                <li key={i}>{w}</li>
-              ))}
-            </ul>
+        {progress.error && !waitingForDiagram && !diagramReady && (
+          <div role="alert" className="alert alert-error">
+            <strong>{STAGE_LABELS[progress.error.stage] || progress.error.stage}:</strong> {progress.error.message}
+            {progress.error.hint && <p style={{margin:'8px 0 0'}}>{progress.error.hint}</p>}
+            {['ProviderConfiguration','AudioConfiguration','ProviderUnavailable'].includes(progress.error.error_type) && <Link className="btn" to="/settings">Open Settings</Link>}
+            {progress.error.retryable === false && <Link className="btn" to="/generate">New video</Link>}
           </div>
         )}
       </div>
 
-      <div>
+      <details open={!waitingForDiagram && !diagramReady}>
+        <summary className="pipeline-summary">Generation steps ({progress.completed_stages}/{progress.total_stages})</summary>
         {progress.stages.map((st) => {
           const isRunning = st.status === 'running';
           const isOk = st.status === 'completed' || st.status === 'completed_with_warnings';
@@ -153,7 +236,7 @@ export function JobProgressPage() {
               <div>
                 <div style={{ fontWeight: 700 }}>{STAGE_LABELS[st.stage] || st.stage}</div>
                 <div style={{ fontSize: '0.82rem', color: 'var(--rs-ink-soft)' }}>
-                  {isRunning ? 'In progress (indeterminate)…' : st.status}
+                  {isRunning ? 'In progress (indeterminate)…' : isOk ? 'completed' : st.status}
                   {st.error ? ` — ${st.error}` : ''}
                 </div>
               </div>
@@ -163,7 +246,7 @@ export function JobProgressPage() {
             </div>
           );
         })}
-      </div>
+      </details>
     </div>
   );
 }

@@ -13,17 +13,20 @@ import { buildCompositionHtml, resolveSafeOutputPath } from '../src/engine/Compo
 const doodleManifest = JSON.parse(fs.readFileSync(path.resolve('renderer/assets/doodles/registry.json'), 'utf8'));
 const techManifest = JSON.parse(fs.readFileSync(path.resolve('renderer/assets/technology/registry.json'), 'utf8'));
 
-test('doodle registry resolves all 20 concepts and falls back safely', () => {
+test('doodle registry resolves every teaching concept and falls back safely', () => {
   const reg = new DoodleRegistry(doodleManifest);
   const required = [
     'browser', 'server', 'database', 'cloud', 'user', 'document', 'folder',
     'code', 'terminal', 'ai_model', 'network', 'api', 'security', 'key',
     'container', 'search', 'process', 'pipeline', 'bug', 'success',
+    'scalar_value','gradient','neuron','branch','merge','function_call','loop','stack','queue','memory','file_tree','request','response','timer','batch',
   ];
   for (const id of required) {
     const a = reg.resolve(id);
     assert.equal(a.isFallback, false, `Expected non-fallback for ${id}`);
     assert.ok(fs.existsSync(path.resolve('renderer', a.path)), `Missing SVG file for ${id}`);
+    const svg=fs.readFileSync(path.resolve('renderer',a.path),'utf8');
+    assert.match(svg,/<svg/); assert.doesNotMatch(svg,/<script|https?:\/\/(?!www\.w3\.org)/i);
   }
   const fb = reg.resolve('quantum_hyperdrive_widget', 'Custom Label');
   assert.equal(fb.isFallback, true);
@@ -37,7 +40,7 @@ test('technology logo registry resolves 21 required logos, aliases, and partitio
     'Python', 'JavaScript', 'TypeScript', 'React', 'Next.js', 'Vue',
     'Flask', 'FastAPI', 'Django', 'Node.js', 'Express', 'PostgreSQL',
     'MySQL', 'MongoDB', 'Redis', 'Docker', 'Kubernetes', 'Git',
-    'GitHub', 'PyTorch', 'TensorFlow',
+    'GitHub', 'PyTorch', 'TensorFlow', 'Jupyter Notebook',
   ];
   for (const name of required) {
     const logo = reg.resolve(name);
@@ -107,6 +110,13 @@ test('diagram renderer maps comp:* IDs to node_* IDs, computes bboxes, and flags
   const cam = computeCameraTransform(rendered.layout, ['node_comp_0'], { width: 1760, height: 670 });
   assert.ok(cam.scale >= 0.55 && cam.scale <= 1.65);
   assert.ok(rendered.svg.includes('data-version-status="unknown"'));
+  assert.match(rendered.svg, /<rect class="rs-arch-node-shape"[^>]*rx="18"/);
+  assert.doesNotMatch(rendered.svg, /<ellipse class="rs-arch-node-shape"/);
+  for (const edge of rendered.edgePaths) {
+    const a=rendered.layout.nodeBoxes[edge.from], b=rendered.layout.nodeBoxes[edge.to];
+    assert.ok(edge.start.x <= a.x || edge.start.x >= a.x+a.width || edge.start.y <= a.y || edge.start.y >= a.y+a.height);
+    assert.ok(edge.end.x <= b.x || edge.end.x >= b.x+b.width || edge.end.y <= b.y || edge.end.y >= b.y+b.height);
+  }
 });
 
 test('scene template registry supports all 9 templates and validates inputs', () => {
@@ -166,4 +176,32 @@ test('composition builder rejects unsafe output paths and produces deterministic
   assert.equal(out.manifest.total_duration_seconds, 6.0);
   assert.ok(out.html.includes('HTTP API'));
   assert.ok(out.html.includes('class="rs-bg-dot-grid"'));
+});
+
+
+test('preview renders inline Mermaid edges and preserves normalized fallback relationships', () => {
+  const components=[{id:'comp:a',name:'Client',mermaid_node_id:'A',group:'Public'},{id:'comp:b',name:'Server',mermaid_node_id:'B',group:'Backend'}];
+  const connections=[{source_component_id:'comp:a',target_component_id:'comp:b',label:'calls'}];
+  const inline=renderArchitectureDiagram({components,connections,mermaid_source:'flowchart TD\nA["Client"] -->|calls| B["Server"]'});
+  assert.equal(inline.isFallback,false);
+  assert.equal(inline.layout.edges.length,1);
+  assert.equal(inline.mapping.unmapped.length,0);
+  const fallback=renderArchitectureDiagram({components,connections,mermaid_source:'unsupported syntax'});
+  assert.equal(fallback.isFallback,true);
+  assert.equal(fallback.mapping.unmapped.length,0);
+  assert.equal(fallback.layout.edges.length,1);
+});
+
+test('technology animation targets only rendered technology tiles, not missing beat cards', () => {
+  const scene = {
+    scene_id:'tech_test', template:'tech_stack', title:'Technology choices',
+    video_start_seconds:0, duration_seconds:15,
+    technologies:[{name:'Python',context:'core_runtime',role:'Runs the source logic.'},{name:'React',context:'core_runtime',role:'Renders the views.'}],
+    visual_beats:[{target_id:'Python',title:'Python',detail:'Runs the source logic.',resolved_time_seconds:1},{target_id:'React',title:'React',detail:'Renders the views.',resolved_time_seconds:7}],
+  };
+  const result=renderSceneTemplate(scene,{techRegistry:new TechnologyLogoRegistry(techManifest)});
+  assert.equal(result.ok,true);
+  assert.match(result.script,/tech_test-tech-0/);
+  assert.match(result.script,/tech_test-tech-1/);
+  assert.doesNotMatch(result.script,/beat-card-/);
 });

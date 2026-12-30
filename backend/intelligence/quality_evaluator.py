@@ -84,6 +84,7 @@ class QualityReport:
 
 _PROMO_WORDS = re.compile(r"\b(revolutionary|game-changing|world-class|best ever|magical|cutting-edge|seamlessly)\b", re.I)
 _VERIFIED_ARCH_CLAIM = re.compile(r"\bverified\s+(?:architecture\s+|gitdiagram\s+)?connections?\b", re.I)
+_HINGLISH_REASONING = re.compile(r"\u0915\u094d\u092f\u094b\u0902\u0915\u093f|\u0907\u0938\u0932\u093f\u090f|\u0924\u093e\u0915\u093f|\u0915\u0948\u0938\u0947|\u0907\u0938\u0938\u0947")
 _REPORT_SPEAK = re.compile(r"\b(it is worth noting|according to our component analysis|as seen in its)\b", re.I)
 _REASONING_MARKERS = re.compile(
     r"\b(because|instead|therefore|so that|allows|delegates|returns|dispatches|handles|triggers|forwards|passes|converts|ensures|prevents|separates|why|how)\b",
@@ -153,7 +154,7 @@ def evaluate_storyboard_quality(
                 words = seg.text.split()
                 total_words += len(words)
                 ch_words += len(words)
-                rm = len(_REASONING_MARKERS.findall(seg.text))
+                rm = len(_REASONING_MARKERS.findall(seg.text)) + len(_HINGLISH_REASONING.findall(seg.text))
                 reasoning_count += rm
                 ch_reasoning += rm
 

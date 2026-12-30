@@ -23,11 +23,10 @@ from backend.intelligence.provider import LLMProviderError
 from backend.intelligence.provider_registry import ProviderRegistry
 from backend.intelligence.providers.gemini_provider import GeminiProvider
 from backend.intelligence.providers.groq_provider import GroqProvider
-from backend.intelligence.providers.mock_provider import MockLLMProvider
 from backend.intelligence.router import LLMRouter
+from backend.intelligence.retry_policy import ErrorCategory, classify_http_error
 from backend.intelligence.usage_tracker import UsageTracker, redact_secrets
 from backend.main import create_app
-from backend.models.generation import GenerationMode, GenerationRequest, GenerationStatus
 from backend.models.repository import (
     RepositoryFile,
     RepositoryIdentity,
@@ -166,8 +165,17 @@ async def test_groq_and_gemini_request_formats_and_token_accounting() -> None:
     assert summary.reasoning_tokens == 20
 
 
+GROQ_JSON_ERROR = '{"error":{"message":"Failed to validate JSON. Please adjust your prompt.","type":"invalid_request_error","code":"json_validate_failed","failed_generation":""}}'
+
+
+def test_groq_json_error_is_not_a_bad_request() -> None:
+    assert classify_http_error(400, GROQ_JSON_ERROR) == ErrorCategory.VALIDATION
+    assert classify_http_error(400, "invalid API request") == ErrorCategory.BAD_REQUEST
+
+
+@pytest.mark.parametrize("error_body", ["json_schema parameter is unsupported for this model", GROQ_JSON_ERROR])
 @pytest.mark.asyncio
-async def test_unsupported_schema_gracefully_downgrades_to_json_object() -> None:
+async def test_schema_failure_gracefully_downgrades_to_json_object(error_body: str) -> None:
     calls = {"n": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -175,7 +183,7 @@ async def test_unsupported_schema_gracefully_downgrades_to_json_object() -> None
         body = json.loads(request.content.decode("utf-8"))
         if calls["n"] == 1:
             assert body["response_format"]["type"] == "json_schema"
-            return httpx.Response(400, text="json_schema parameter is unsupported for this model")
+            return httpx.Response(400, text=error_body)
         assert body["response_format"]["type"] == "json_object"
         return httpx.Response(
             200,
@@ -197,10 +205,11 @@ async def test_unsupported_schema_gracefully_downgrades_to_json_object() -> None
     assert calls["n"] == 2
 
 
+@pytest.mark.parametrize("status, body, category", [(429, "rate limit reached", "rate_limit"), (400, GROQ_JSON_ERROR, "validation")])
 @pytest.mark.asyncio
-async def test_router_rate_limit_fallback_and_budget_enforcement() -> None:
-    def groq_429(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(429, headers={"Retry-After": "20"}, text="rate limit reached")
+async def test_router_failure_fallback_and_budget_enforcement(status: int, body: str, category: str) -> None:
+    def groq_failure(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, headers={"Retry-After": "20"} if status == 429 else {}, text=body)
 
     def gemini_ok(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -220,7 +229,7 @@ async def test_router_rate_limit_fallback_and_budget_enforcement() -> None:
         budgets=BudgetConfig(max_total_tokens_per_generation=1000),
     )
     registry = ProviderRegistry(cfg)
-    registry.register("groq", GroqProvider(api_key="gsk_123456789012", max_retries=0, transport=httpx.MockTransport(groq_429)), cfg.providers["groq"])
+    registry.register("groq", GroqProvider(api_key="gsk_123456789012", max_retries=0, transport=httpx.MockTransport(groq_failure)), cfg.providers["groq"])
     registry.register("gemini", GeminiProvider(api_key="AIza12345678901234567890", max_retries=0, transport=httpx.MockTransport(gemini_ok)), cfg.providers["gemini"])
 
     router = LLMRouter(registry)
@@ -236,7 +245,7 @@ async def test_router_rate_limit_fallback_and_budget_enforcement() -> None:
     assert routed.result.provider_name == "gemini"
     assert routed.result.data.answer == "fallback-ok"
     assert len(routed.fallback_events) == 1
-    assert routed.fallback_events[0].error_category == "rate_limit"
+    assert routed.fallback_events[0].error_category == category
 
     # Global budget exhaustion rejects requests cleanly (no mock fallback)
     tiny_tracker = UsageTracker(generation_id="gen:tiny", max_total_tokens=1)
@@ -249,74 +258,3 @@ async def test_router_rate_limit_fallback_and_budget_enforcement() -> None:
             response_model=_SimpleOutput,
             usage_tracker=tiny_tracker,
         )
-
-
-@pytest.mark.asyncio
-async def test_resumable_generation_skips_checkpointed_stages(tmp_path: Path) -> None:
-    call_counter = {"chapter_planning": 0, "scriptwriting": 0, "visual_direction": 0}
-
-    class CountingMock(MockLLMProvider):
-        async def generate_structured(self, *, task_name, system_prompt, user_payload, response_model, max_retries=2):
-            call_counter[task_name] = call_counter.get(task_name, 0) + 1
-            return await super().generate_structured(
-                task_name=task_name,
-                system_prompt=system_prompt,
-                user_payload=user_payload,
-                response_model=response_model,
-                max_retries=max_retries,
-            )
-
-    cfg = RouterConfig(
-        providers={
-            "mock_a": ProviderConfig(name="mock_a", adapter="mock", base_url="mock", model="m-a"),
-            "mock_b": ProviderConfig(name="mock_b", adapter="mock", base_url="mock", model="m-b"),
-        },
-        routing={
-            "chapter_planning": RoutingRule(primary="mock_a", fallbacks=[]),
-            "scriptwriting": RoutingRule(primary="mock_b", fallbacks=[]),
-            "visual_direction": RoutingRule(primary="mock_a", fallbacks=[]),
-        },
-    )
-    registry = ProviderRegistry(cfg)
-    registry.register("mock_a", CountingMock(model_name="m-a"), cfg.providers["mock_a"])
-    registry.register("mock_b", CountingMock(model_name="m-b"), cfg.providers["mock_b"])
-    router = LLMRouter(registry)
-
-    settings = _make_router_settings(tmp_path, max_llm_calls_per_generation=3)
-    app = create_app(settings=settings)
-    app.state.database.initialize()
-    app.state.generation_service._explicit_router = router
-
-    identity = RepositoryIdentity(owner="pallets", repo="flask", canonical_url="https://github.com/pallets/flask")
-    profile = RepositoryProfile(
-        identity=identity,
-        commit_sha="sha-res-1",
-        description="The Python micro framework.",
-        metadata=RepositoryMetadata(identity=identity, default_branch="main", commit_sha="sha-res-1"),
-        files=[RepositoryFile(path="src/flask/app.py", size=100, is_entrypoint=True)],
-    )
-    app.state.database.save_profile(profile)
-    kg = app.state.graph_builder.build(profile, None)
-    app.state.database.save_knowledge_graph(kg)
-
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        # First run stops partway due to max_llm_calls_per_generation=3
-        r1 = await client.post("/api/repositories/pallets/flask/storyboards", json={"mode": "OVERVIEW"})
-        assert r1.status_code == 200
-        d1 = r1.json()
-        assert d1["status"] == "partial"
-        sb_id = d1["storyboard_id"]
-        assert call_counter["chapter_planning"] == 1
-
-        # Resume with higher budget: chapter_planning MUST NOT be called again!
-        app.state.generation_service._settings = _make_router_settings(tmp_path, max_llm_calls_per_generation=30)
-        r2 = await client.post(f"/api/storyboards/{sb_id}/resume")
-        assert r2.status_code == 200
-        d2 = r2.json()
-        assert d2["status"] == "complete"
-        assert d2["resumed_from_checkpoint"] is True
-        assert call_counter["chapter_planning"] == 1
-        assert d2["token_usage"]["total_requests"] > 0
-        used_providers = {p["provider"] for p in d2["providers_used"]}
-        assert "mock_a" in used_providers
-        assert "mock_b" in used_providers

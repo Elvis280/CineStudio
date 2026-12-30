@@ -502,6 +502,334 @@
         "dim",
         "draw"
       ]
+    },
+    {
+      "id": "scalar_value",
+      "label": "Scalar value",
+      "path": "assets/doodles/scalar_value.svg",
+      "tags": [
+        "scalar",
+        "single number",
+        "value object"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "draw",
+        "highlight",
+        "zoom",
+        "dim"
+      ]
+    },
+    {
+      "id": "gradient",
+      "label": "Gradient",
+      "path": "assets/doodles/gradient.svg",
+      "tags": [
+        "derivative",
+        "slope",
+        "gradient"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "draw",
+        "highlight",
+        "zoom",
+        "dim"
+      ]
+    },
+    {
+      "id": "neuron",
+      "label": "Neuron",
+      "path": "assets/doodles/neuron.svg",
+      "tags": [
+        "perceptron",
+        "neuron",
+        "weighted sum"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "draw",
+        "highlight",
+        "zoom",
+        "dim"
+      ]
+    },
+    {
+      "id": "branch",
+      "label": "Branch",
+      "path": "assets/doodles/branch.svg",
+      "tags": [
+        "fork",
+        "branch",
+        "split"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "draw",
+        "highlight",
+        "zoom",
+        "dim"
+      ]
+    },
+    {
+      "id": "merge",
+      "label": "Merge",
+      "path": "assets/doodles/merge.svg",
+      "tags": [
+        "join",
+        "merge",
+        "accumulate"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "draw",
+        "highlight",
+        "zoom",
+        "dim"
+      ]
+    },
+    {
+      "id": "function_call",
+      "label": "Function call",
+      "path": "assets/doodles/function_call.svg",
+      "tags": [
+        "function call",
+        "method call",
+        "invoke"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "draw",
+        "highlight",
+        "zoom",
+        "dim"
+      ]
+    },
+    {
+      "id": "loop",
+      "label": "Loop",
+      "path": "assets/doodles/loop.svg",
+      "tags": [
+        "iteration",
+        "repeat",
+        "cycle"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "draw",
+        "highlight",
+        "zoom",
+        "dim"
+      ]
+    },
+    {
+      "id": "stack",
+      "label": "Stack",
+      "path": "assets/doodles/stack.svg",
+      "tags": [
+        "lifo",
+        "call stack",
+        "stack"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "draw",
+        "highlight",
+        "zoom",
+        "dim"
+      ]
+    },
+    {
+      "id": "queue",
+      "label": "Queue",
+      "path": "assets/doodles/queue.svg",
+      "tags": [
+        "fifo",
+        "message queue",
+        "queue"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "draw",
+        "highlight",
+        "zoom",
+        "dim"
+      ]
+    },
+    {
+      "id": "memory",
+      "label": "Memory",
+      "path": "assets/doodles/memory.svg",
+      "tags": [
+        "ram",
+        "cache memory",
+        "memory"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "draw",
+        "highlight",
+        "zoom",
+        "dim"
+      ]
+    },
+    {
+      "id": "file_tree",
+      "label": "File tree",
+      "path": "assets/doodles/file_tree.svg",
+      "tags": [
+        "directory tree",
+        "repository files",
+        "file tree"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "draw",
+        "highlight",
+        "zoom",
+        "dim"
+      ]
+    },
+    {
+      "id": "request",
+      "label": "Request",
+      "path": "assets/doodles/request.svg",
+      "tags": [
+        "incoming request",
+        "request"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "draw",
+        "highlight",
+        "zoom",
+        "dim"
+      ]
+    },
+    {
+      "id": "response",
+      "label": "Response",
+      "path": "assets/doodles/response.svg",
+      "tags": [
+        "outgoing response",
+        "response"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "draw",
+        "highlight",
+        "zoom",
+        "dim"
+      ]
+    },
+    {
+      "id": "timer",
+      "label": "Timer",
+      "path": "assets/doodles/timer.svg",
+      "tags": [
+        "latency",
+        "timer",
+        "duration"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "draw",
+        "highlight",
+        "zoom",
+        "dim"
+      ]
+    },
+    {
+      "id": "batch",
+      "label": "Batch",
+      "path": "assets/doodles/batch.svg",
+      "tags": [
+        "batch processing",
+        "minibatch",
+        "batch"
+      ],
+      "viewBox": "0 0 120 120",
+      "width": 120,
+      "height": 120,
+      "license": "RepoSketch Original (MIT)",
+      "source": "local_svg",
+      "supported_animations": [
+        "reveal",
+        "draw",
+        "highlight",
+        "zoom",
+        "dim"
+      ]
     }
   ]
 }

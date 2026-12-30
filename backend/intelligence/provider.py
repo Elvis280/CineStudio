@@ -26,11 +26,13 @@ class LLMProviderError(RuntimeError):
         category: ErrorCategory = ErrorCategory.UNKNOWN,
         status_code: int | None = None,
         retry_after_seconds: float | None = None,
+        response_headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(redact_secrets(message) or message)
         self.category = category
         self.status_code = status_code
         self.retry_after_seconds = retry_after_seconds
+        self.response_headers = dict(response_headers or {})
 
 
 class LLMNotConfiguredError(LLMProviderError):
@@ -59,6 +61,7 @@ class LLMGenerationResult(Generic[T]):
     retry_count: int = 0
     is_mock: bool = False
     reasoning_included_in_total: bool = True
+    response_headers: dict[str, str] | None = None
 
 
 class LLMProvider(ABC):

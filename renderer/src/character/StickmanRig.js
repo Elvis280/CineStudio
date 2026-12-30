@@ -95,7 +95,7 @@ export function buildStickmanSvg({ idPrefix = '', svgId = 'stickman-svg', classN
   const patId = p('sm-hair-hatch');
   const J = STICKMAN_JOINTS;
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" id="${svgId}" class="${className}" viewBox="0 0 800 1200" width="800" height="1200" fill="none" overflow="visible" data-character-style="stickman">
+  return `<svg xmlns="http://www.w3.org/2000/svg" id="${svgId}" class="${className}" viewBox="0 0 800 1200" width="800" height="1200" fill="none" overflow="visible" data-layout-allow-overflow="true" data-character-style="stickman">
   <title>RepoSketch Procedural Stickman</title>
   <defs>
     <pattern id="${patId}" width="20" height="20" patternUnits="userSpaceOnUse" patternTransform="rotate(40)">
@@ -203,11 +203,11 @@ export function buildStickmanSvg({ idPrefix = '', svgId = 'stickman-svg', classN
 
         <g id="${p('sm-mouths')}" data-pivot="${pivotStr('mouth')}">
           <g id="${p('sm-mouth-rest')}" opacity="0"><path stroke="#1E2022" stroke-width="12" stroke-linecap="round" d="M376 420 L432 420" /></g>
-          <g id="${p('sm-mouth-closed')}" opacity="0"><path stroke="#1E2022" stroke-width="12" stroke-linecap="round" d="M372 414 C390 434, 418 434, 436 414" /></g>
-          <g id="${p('sm-mouth-small_open')}" opacity="0"><ellipse cx="405" cy="422" rx="22" ry="15" fill="#FFFFFF" stroke="#1E2022" stroke-width="12" /></g>
-          <g id="${p('sm-mouth-wide_open')}" opacity="0"><path fill="#FFFFFF" stroke="#1E2022" stroke-width="12" stroke-linejoin="round" d="M356 396 L454 396 C450 450, 428 468, 405 468 C382 468, 360 450, 356 396 Z" /></g>
-          <g id="${p('sm-mouth-rounded')}" opacity="0"><ellipse cx="405" cy="422" rx="18" ry="23" fill="#FFFFFF" stroke="#1E2022" stroke-width="12" /></g>
-          <g id="${p('sm-mouth-stretched')}" opacity="0"><path fill="#FFFFFF" stroke="#1E2022" stroke-width="12" stroke-linejoin="round" d="M362 416 Q405 404 448 416 Q405 446 362 416 Z" /></g>
+          <g id="${p('sm-mouth-closed')}" opacity="0"><path stroke="#1E2022" stroke-width="12" stroke-linecap="round" d="M371 421 Q405 417 439 421" /></g>
+          <g id="${p('sm-mouth-small_open')}" opacity="0"><ellipse cx="405" cy="422" rx="23" ry="15" fill="#1E2022" stroke="#1E2022" stroke-width="12" /></g>
+          <g id="${p('sm-mouth-wide_open')}" opacity="0"><path fill="#1E2022" stroke="#1E2022" stroke-width="12" stroke-linejoin="round" d="M362 401 Q405 384 448 401 C444 447, 425 458, 405 458 C385 458, 366 447, 362 401 Z" /><path fill="#FFFFFF" d="M372 404 Q405 394 438 404 L436 414 Q405 420 374 414 Z"/></g>
+          <g id="${p('sm-mouth-rounded')}" opacity="0"><ellipse cx="405" cy="422" rx="18" ry="23" fill="#1E2022" stroke="#1E2022" stroke-width="12" /></g>
+          <g id="${p('sm-mouth-stretched')}" opacity="0"><path fill="#FFFFFF" stroke="#1E2022" stroke-width="12" stroke-linejoin="round" d="M362 416 Q405 405 448 416 Q405 438 362 416 Z" /></g>
           <g id="${p('sm-mouth-teeth_visible')}" opacity="0">
             <path fill="#FFFFFF" stroke="#1E2022" stroke-width="12" stroke-linejoin="round" d="M364 404 L446 404 C442 440, 424 452, 405 452 C386 452, 368 440, 364 404 Z" />
             <line x1="370" y1="424" x2="440" y2="424" stroke="#1E2022" stroke-width="8" />

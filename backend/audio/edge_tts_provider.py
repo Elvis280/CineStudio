@@ -17,7 +17,7 @@ class EdgeTTSProvider(AudioProvider):
 
     name = "edge_tts"
 
-    def __init__(self, *, max_retries: int = 2, retry_delay_seconds: float = 0.75) -> None:
+    def __init__(self, *, max_retries: int = 2, retry_delay_seconds: float = 2.0) -> None:
         self.max_retries = max(0, max_retries)
         self.retry_delay_seconds = max(0.1, retry_delay_seconds)
 
@@ -54,31 +54,41 @@ class EdgeTTSProvider(AudioProvider):
                 "edge-tts package is not installed.", category="missing_dependency", retryable=False
             ) from exc
 
-        last_err: Exception | None = None
+        # A long scene needs more time, but a silent socket must not block the
+        # entire video. Only this adapter retries; avoid nested library retries.
+        total_timeout = max(timeout_seconds, min(120.0, 25.0 + len(text) * 0.08))
         attempts = self.max_retries + 1
+        failure = TTSProviderError("Edge TTS did not complete.", category="edge_network", retryable=True)
 
         for attempt in range(attempts):
             try:
                 return await asyncio.wait_for(
-                    self._stream_once(edge_tts, text, voice_config, timeout_seconds),
-                    timeout=timeout_seconds,
+                    self._stream_once(edge_tts, text, voice_config, total_timeout),
+                    timeout=total_timeout,
                 )
-            except asyncio.TimeoutError as exc:
-                last_err = exc
-                if attempt < attempts - 1:
-                    await asyncio.sleep(self.retry_delay_seconds * (2 ** attempt))
-            except TTSProviderError:
-                raise
+            except asyncio.TimeoutError:
+                failure = TTSProviderError("Edge narration request timed out.", category="edge_timeout", retryable=True)
+            except TTSProviderError as exc:
+                failure = exc
             except Exception as exc:
-                last_err = exc
-                if attempt < attempts - 1:
-                    await asyncio.sleep(self.retry_delay_seconds * (2 ** attempt))
+                # Do not persist upstream exception strings (they may include URLs).
+                status = getattr(exc, "status", None)
+                if status == 429:
+                    failure = TTSProviderError("Edge TTS is temporarily rate limited.", category="quota_exhausted", retryable=True)
+                    break
+                if status in (401, 403):
+                    failure = TTSProviderError("Edge TTS refused the request.", category="edge_access_denied", retryable=True)
+                    break
+                if type(exc).__name__ in {"NoAudioReceived", "ConnectionClosedBeforeAudio", "IncompleteAudio"}:
+                    failure = TTSProviderError("The selected Edge voice did not return complete audio.", category="edge_voice_unavailable", retryable=True)
+                else:
+                    failure = TTSProviderError("Edge TTS connection failed.", category="edge_network", retryable=True)
+            if not failure.retryable:
+                break
+            if attempt < attempts - 1:
+                await asyncio.sleep(self.retry_delay_seconds * (2 ** attempt))
 
-        raise TTSProviderError(
-            f"Edge TTS failed after {attempts} attempt(s): {last_err}",
-            category="provider_error",
-            retryable=True,
-        )
+        raise failure
 
     async def _stream_once(
         self,
@@ -94,7 +104,8 @@ class EdgeTTSProvider(AudioProvider):
             pitch=voice_config.pitch,
             volume=voice_config.volume,
             boundary="WordBoundary",
-            receive_timeout=max(10, int(timeout_seconds)),
+            receive_timeout=max(10, min(30, int(timeout_seconds))),
+            max_retries=0,
         )
         audio_chunks: list[bytes] = []
         word_timings: list[WordTiming] = []
@@ -126,7 +137,7 @@ class EdgeTTSProvider(AudioProvider):
         if not audio_bytes:
             raise TTSProviderError(
                 f"Edge TTS returned empty audio for voice '{voice_config.voice}'.",
-                category="empty_audio",
+                category="edge_voice_unavailable",
                 retryable=True,
             )
 
@@ -136,7 +147,7 @@ class EdgeTTSProvider(AudioProvider):
             else TimingProvenance.NONE
         )
         if not word_timings:
-            warnings.append("Edge TTS did not return WordBoundary events for this segment.")
+            raise TTSProviderError("Edge TTS did not return word timing metadata.", category="edge_alignment", retryable=True)
 
         return SynthesisResult(
             audio_bytes=audio_bytes,

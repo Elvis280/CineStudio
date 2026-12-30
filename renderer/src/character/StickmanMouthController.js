@@ -26,6 +26,8 @@ const VISEME_TO_SHAPE = Object.freeze({
   wide_stretched: 'stretched',
   stretched: 'stretched',
   teeth_visible: 'teeth_visible',
+  teeth: 'teeth_visible',
+  tongue: 'small_open',
   teeth_together: 'teeth_visible',
   teeth_lower_lip: 'teeth_visible',
   smile: 'smile',
@@ -34,33 +36,4 @@ const VISEME_TO_SHAPE = Object.freeze({
 export function mapMouthState(state) {
   const key = String(state || 'rest').toLowerCase().trim();
   return VISEME_TO_SHAPE[key] || 'rest';
-}
-
-export class StickmanMouthController {
-  constructor(timeline, { idPrefix = '' } = {}) {
-    this.timeline = timeline;
-    this.idPrefix = idPrefix;
-  }
-
-  _sel(shape) {
-    return `#${this.idPrefix}sm-mouth-${shape}`;
-  }
-
-  setMouth(shape, at = 0) {
-    const target = mapMouthState(shape);
-    for (const s of STICKMAN_MOUTH_SHAPES) {
-      this.timeline.set(this._sel(s), { opacity: s === target ? 1 : 0 }, at);
-    }
-    return target;
-  }
-
-  applyEvents(events = [], { offsetSeconds = 0 } = {}) {
-    const scheduled = [];
-    for (const ev of events) {
-      const t = Number((offsetSeconds + Number(ev.start_seconds ?? ev.at ?? 0)).toFixed(3));
-      const shape = this.setMouth(ev.state || ev.shape || 'rest', t);
-      scheduled.push({ at: t, shape });
-    }
-    return scheduled;
-  }
 }

@@ -29,6 +29,8 @@ class NodeType(str, Enum):
     FUNCTION = "function"
     CLASS = "class"
     ENDPOINT = "endpoint"
+    MODULE = "module"
+    TYPE = "type"
     USER_FLOW = "user_flow"
     VISUAL_ASSET = "visual_asset"
 
@@ -44,6 +46,13 @@ class EdgeType(str, Enum):
     USES_TECHNOLOGY = "uses_technology"
     CONFIGURED_WITH = "configured_with"
     REFERENCES = "references"
+    CALLS = "calls"
+    IMPORTS = "imports"
+    EXPORTS = "exports"
+    DEFINES = "defines"
+    INHERITS = "inherits"
+    DECORATED_BY = "decorated_by"
+    HANDLES_ROUTE = "handles_route"
 
 
 class GraphEvidenceClassification(str, Enum):
@@ -51,6 +60,7 @@ class GraphEvidenceClassification(str, Enum):
 
     DIRECTLY_OBSERVED = "directly_observed"
     DECLARED = "declared"
+    STATICALLY_RESOLVED = "statically_resolved"
     PROVIDER_INFERRED = "provider_inferred"
     USER_IMPORTED = "user_imported"
     UNRESOLVED = "unresolved"
@@ -110,6 +120,7 @@ class AnalysisCoverage(BaseModel):
     graph_truncated: bool = False
     max_nodes_limit: int = 5_000
     max_edges_limit: int = 15_000
+    semantic: dict[str, Any] = Field(default_factory=dict)
 
 
 class KnowledgeGraph(BaseModel):

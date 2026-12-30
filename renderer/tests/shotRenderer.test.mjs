@@ -109,3 +109,22 @@ test('CompositionBuilder renders multiple shots within one scene without breakin
   assert.match(html, /data-layout="code_with_graph"/);
   assert.match(html, /#sh2-line-2/);
 });
+
+test('shot pipeline keeps untrusted subtitle text inside encoded script strings', () => {
+  const dangerous='</script><script>unexpected()</script>';
+  const { html }=buildCompositionHtml({compositionId:'safe-comp',title:'Safe',totalDurationSeconds:3,scenes:[{
+    scene_id:'safe_scene',video_start_seconds:0,duration_seconds:3,subtitles:[{start_seconds:0,end_seconds:2,text:dangerous}],
+    shots:[{shot_id:'safe_shot',title:'Safe graph',layout:'full_graph',duration_seconds:3,nodes:[{id:'x',label:'x',initial_visible:true},{id:'y',label:'y',initial_visible:true}],edges:[{id:'e',from_id:'x',to_id:'y',initial_visible:true}],animations:[]}]
+  }]});
+  assert.ok(!html.includes(dangerous));
+  assert.ok(html.includes('\\u003c/script'));
+});
+
+test('full graph uses rounded rectangular boxes and no decorative container card', () => {
+  const result=renderShot({shot_id:'organic',title:'Flow',layout:'full_graph',duration_seconds:8,nodes:[{id:'x',label:'x',initial_visible:true},{id:'y',label:'y',initial_visible:true}],edges:[{id:'e',from_id:'x',to_id:'y',initial_visible:true}],animations:[]});
+  assert.equal(result.ok,true);
+  assert.match(result.html,/rs-graph-plane/);
+  assert.match(result.html,/<rect id="organic-node-x-shape"[^>]*rx="16"/);
+  assert.doesNotMatch(result.html,/<ellipse/);
+  assert.doesNotMatch(result.html,/class="rs-card"/);
+});

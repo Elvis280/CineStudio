@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import json
 from unittest.mock import patch
 
 import httpx
@@ -11,6 +12,7 @@ import pytest
 from backend.audio.provider import AudioProvider, SynthesisResult
 from backend.config import Settings
 from backend.main import create_app
+from backend.models.architecture import ArchitectureArtifact, ArchitectureComponent, ArchitectureConnection
 from backend.models.audio import TimingProvenance, VoiceConfig, WordTiming
 from backend.models.repository import IndexingStatus, RepositoryIdentity, RepositoryMetadata, RepositoryProfile
 from backend.models.video_job import JobStatus, StageStatus, VideoGenerationRequest
@@ -47,7 +49,7 @@ class FakeRouter:
     def __init__(self):
         self.calls = []
 
-    async def route_structured(self, *, task_type, chapter_id, system_prompt, user_payload, response_model, usage_tracker):
+    async def route_structured(self, *, task_type, chapter_id, system_prompt, user_payload, response_model, usage_tracker, **kwargs):
         self.calls.append((task_type, chapter_id))
         if task_type == "chapter_planning":
             data = response_model.model_validate({
@@ -153,20 +155,57 @@ async def test_full_mocked_orchestration_and_checkpoint_reuse(tmp_path: Path) ->
     db = RepositoryDatabase(settings.database_path)
     db.initialize()
     _seed_repo(db)
+    profile=db.get_latest_profile("pallets","flask")
+    db.save_architecture(ArchitectureArtifact(
+        artifact_id="gitdiagram-test", identity=profile.identity, requested_commit_sha=profile.commit_sha,
+        provider_name="gitdiagram_mcp", mermaid_source='flowchart TD\n A["Client"] --> B["Server"]',
+        components=[ArchitectureComponent(id="a",name="Client",mermaid_node_id="A"),
+                    ArchitectureComponent(id="b",name="Server",mermaid_node_id="B")],
+        connections=[ArchitectureConnection(id="ab",source_component_id="a",target_component_id="b",label="sends request")],
+    ))
 
     router = FakeRouter()
     svc = VideoOrchestrationService(
         settings, db, jobs_root=tmp_path / "jobs",
         audio_provider=FakeTTS(), llm_router=router, skip_render=True,
+        source_fixture=lambda profile: json.loads(Path("tests/fixtures/flask_request_flow_excerpts.json").read_text(encoding="utf-8")),
     )
     job = svc.create_job(VideoGenerationRequest(repository_url="https://github.com/pallets/flask"))
+    observed=[]
+    def check_running(message):
+        if "starting..." in message:
+            active=db.get_video_job(job.job_id)
+            observed.append((active.status,active.locked_by))
+            assert not db.claim_video_job(job.job_id,"duplicate-worker")
+    svc._on_progress=check_running
+
+    # Interrupt after all text generation, then reconstruct a fresh process
+    # and verify the entire workflow resumes from disk rather than rerouting.
+    with patch("backend.orchestration.pipeline.synthesize_audio", side_effect=RuntimeError("fixture interruption")):
+        with pytest.raises(RuntimeError, match="fixture interruption"):
+            await svc.run_job(job.job_id, worker_id="w0")
+    assert len(router.calls) == 5
+    db = RepositoryDatabase(settings.database_path)
+    db.initialize()
+    assert db.get_video_job(job.job_id).status == JobStatus.FAILED
+    assert db.get_video_job(job.job_id).locked_by is None
+    assert db.requeue_video_job(job.job_id)
+    observed.clear()
+    svc = VideoOrchestrationService(
+        settings, db, jobs_root=tmp_path / "jobs",
+        audio_provider=FakeTTS(), llm_router=router, skip_render=True,
+        source_fixture=lambda profile: json.loads(Path("tests/fixtures/flask_request_flow_excerpts.json").read_text(encoding="utf-8")),
+        on_progress=check_running,
+    )
 
     with (
-        patch("backend.orchestration.pipeline.probe_audio_duration", return_value=3.0),
+        patch("backend.orchestration.media_stages.probe_audio_duration", return_value=3.0),
         patch("backend.orchestration.pipeline.subprocess.run"),
         patch("backend.orchestration.pipeline.build_composition_with_node", return_value={"scene_count": 2}),
     ):
         done = await svc.run_job(job.job_id, worker_id="w1")
+        assert observed and all(s==JobStatus.RUNNING and lock=="w1" for s,lock in observed)
+        assert db.get_video_job(job.job_id).locked_by is None
         assert done.status in {JobStatus.COMPLETED, JobStatus.COMPLETED_WITH_WARNINGS}
         manifest_path = Path(done.output_dir) / "manifest.json"
         assert manifest_path.exists()
@@ -192,6 +231,14 @@ async def test_video_jobs_api_endpoints(tmp_path: Path) -> None:
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         r_bad = await client.post("/api/videos/jobs", json={"repository_url": "not-a-url"})
         assert r_bad.status_code == 400
+        no_key = await client.post("/api/videos/jobs", json={"repository_url": "https://github.com/psf/requests"})
+        assert no_key.status_code==400 and "Settings" in no_key.text
+        assert (await client.get("/api/videos/jobs/missing/studio")).status_code==404
+        svc=app.state.video_orchestration
+        with pytest.raises(ValueError,match="overview"):
+            svc.create_job(VideoGenerationRequest(repository_url="https://github.com/psf/requests",video_type="component_deep_dive"))
+        with pytest.raises(ValueError,match="stickman"):
+            svc.create_job(VideoGenerationRequest(repository_url="https://github.com/psf/requests",character_style="detailed_mascot"))
 
         r_404 = await client.get("/api/videos/jobs/nonexistent")
         assert r_404.status_code == 404
@@ -199,3 +246,126 @@ async def test_video_jobs_api_endpoints(tmp_path: Path) -> None:
         r_list = await client.get("/api/videos/jobs")
         assert r_list.status_code == 200
         assert isinstance(r_list.json(), list)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scene_seconds", [5.0, 120.0])
+async def test_content_drives_overview_duration(tmp_path, scene_seconds):
+    """Short and long real-mode curricula keep every scene and original word timing."""
+    from backend.models.repository import Technology
+
+    settings = _settings(tmp_path)
+    db = RepositoryDatabase(settings.database_path)
+    db.initialize()
+    _seed_repo(db)
+    profile = db.get_latest_profile("pallets", "flask")
+    profile.technologies = [Technology(name="Python", category="language",
+        source_file="github:languages", evidence="Python source", confidence=1)]
+    db.save_profile(profile)
+    db.save_architecture(ArchitectureArtifact(
+        artifact_id="gitdiagram-test", identity=profile.identity, requested_commit_sha=profile.commit_sha,
+        provider_name="gitdiagram_mcp", mermaid_source='flowchart TD\n A["Client"] --> B["Server"]',
+        components=[ArchitectureComponent(id="a",name="Client",mermaid_node_id="A"),
+                    ArchitectureComponent(id="b",name="Server",mermaid_node_id="B")],
+        connections=[ArchitectureConnection(id="ab",source_component_id="a",target_component_id="b",label="sends request")],
+    ))
+
+    class RealCurriculumRouter(FakeRouter):
+        async def route_structured(self, **kwargs):
+            if kwargs["chapter_id"] == "gitdiagram_roles_0":
+                self.calls.append((kwargs["task_type"], kwargs["chapter_id"]))
+                result = FakeRoutedEnvelope(kwargs["response_model"].model_validate({"components": [
+                    {"component_id": "a", "narration": "The Client sends a request to the Server.", "evidence_ids": ["ev:arch:gitdiagram"]},
+                    {"component_id": "b", "narration": "The Server receives the request from the Client and handles it.", "evidence_ids": ["ev:arch:gitdiagram"]},
+                ]}))
+                result.result.is_mock = False
+                return result
+            if kwargs["chapter_id"] == "technology_choices":
+                self.calls.append((kwargs["task_type"], kwargs["chapter_id"]))
+                result = FakeRoutedEnvelope(kwargs["response_model"].model_validate({"technologies": [
+                    {"name": "Python", "role": "Python implements the request handling logic.", "evidence_ids": ["ev:tech:0"]},
+                ]}))
+                result.result.is_mock = False
+                return result
+            result = await super().route_structured(**kwargs)
+            result.result.is_mock = False
+            if kwargs["task_type"] == "chapter_planning":
+                plan = result.result.data.model_dump()
+                plan["chapters"].append({"chapter_id":"optional_example","order":3,
+                    "title":"Dispatch example","learning_objective":"Understand dispatch",
+                    "template":"problem_solution","evidence_ids":["ev:doc:readme"]})
+                result.result.data = kwargs["response_model"].model_validate(plan)
+            elif kwargs["task_type"] == "visual_direction" and kwargs["user_payload"].get("template") == "problem_solution":
+                visual = result.result.data.model_dump()
+                visual.update(problem_title="Raw HTTP parsing",problem_text="A client needs to select a handler.",
+                    problem_items=["Incoming call"],solution_title="Routing layer",
+                    solution_text="Dispatch through the router.",solution_items=["Select view handler"])
+                result.result.data = kwargs["response_model"].model_validate(visual)
+            return result
+
+    router = RealCurriculumRouter()
+    svc = VideoOrchestrationService(settings, db, jobs_root=tmp_path / "jobs",
+        audio_provider=FakeTTS(), llm_router=router, skip_render=True,
+        source_fixture=lambda profile: json.loads(Path("tests/fixtures/flask_request_flow_excerpts.json").read_text(encoding="utf-8")))
+    job = svc.create_job(VideoGenerationRequest(repository_url="https://github.com/pallets/flask"))
+    # The optional example must survive even when synthesized audio is longer than six minutes.
+    def duration(path):
+        return scene_seconds * 7 if Path(path).name == "narration.mp3" else scene_seconds
+    with (
+        patch("backend.orchestration.media_stages.probe_audio_duration", side_effect=duration),
+        patch("backend.orchestration.pipeline.subprocess.run") as run,
+        patch("backend.orchestration.pipeline.build_composition_with_node", return_value={"scene_count": 7}),
+    ):
+        done = await svc.run_job(job.job_id)
+        assert done.status in {JobStatus.COMPLETED, JobStatus.COMPLETED_WITH_WARNINGS}
+        path = Path(done.output_dir)
+        storyboard = json.loads((path / "storyboard/storyboard.json").read_text())
+        assert any(ch["chapter_id"] == "gitdiagram_tour" for ch in storyboard["chapters"])
+        assert any(ch["chapter_id"] == "technology_choices" for ch in storyboard["chapters"])
+        tour = next(ch for ch in storyboard["chapters"] if ch["chapter_id"] == "gitdiagram_tour")
+        tech = next(ch for ch in storyboard["chapters"] if ch["chapter_id"] == "technology_choices")
+        texts = [seg["text"] for sc in tour["scenes"] for seg in sc["narration"]]
+        assert any("receives the request from the Client" in text for text in texts)
+        assert all("incoming connections" not in text for text in texts)
+        assert "implements the request handling logic" in tech["scenes"][0]["narration"][0]["text"]
+        assert ("scriptwriting", "technology_choices") in router.calls
+        assert ("scriptwriting", "gitdiagram_roles_0") in router.calls
+        records = json.loads((path / "audio/audio_records.json").read_text())
+        assert any(r["chapter_id"] == "optional_example" for r in records)
+        assert len(records) == sum(len(ch["scenes"]) for ch in storyboard["chapters"])
+        assert all(r["audio_duration_seconds"] == scene_seconds for r in records)
+        assert not any("atempo" in str(c) for c in run.call_args_list)
+        intro = records[0]
+        assert intro["word_timings"][1]["start_seconds"] - intro["word_timings"][0]["start_seconds"] == pytest.approx(0.25)
+
+
+@pytest.mark.asyncio
+async def test_render_stage_stops_worker_on_cancel(tmp_path):
+    import asyncio
+    import threading
+    import time
+
+    from backend.orchestration.media_stages import render_video
+
+    started = threading.Event()
+    stopped = threading.Event()
+
+    def fake_renderer(*, comp_dir, output_mp4, is_cancelled):
+        assert comp_dir == tmp_path
+        assert output_mp4 == tmp_path / "final.mp4"
+        started.set()
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline and not is_cancelled():
+            time.sleep(0.005)
+        if is_cancelled():
+            stopped.set()
+            raise RuntimeError("Cancelled")
+        raise AssertionError("Render cancellation was not forwarded")
+
+    with patch("backend.orchestration.media_stages.render_with_hyperframes", side_effect=fake_renderer):
+        task = asyncio.create_task(render_video(tmp_path, tmp_path / "final.mp4", is_cancelled=lambda: False))
+        assert await asyncio.to_thread(started.wait, 2)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert stopped.is_set()

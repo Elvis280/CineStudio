@@ -164,6 +164,8 @@ class OpenAICompatibleProvider(LLMProvider):
         user_payload: dict,
         response_model: type[T],
         max_retries: int | None = None,
+        before_retry=None,
+        max_output_tokens: int | None = None,
     ) -> LLMGenerationResult[T]:
         retries = self._max_retries if max_retries is None else max_retries
         endpoint = f"{self._base_url}/chat/completions"
@@ -176,22 +178,13 @@ class OpenAICompatibleProvider(LLMProvider):
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"
 
-        schema_json = json.dumps(response_model.model_json_schema())
-        messages: list[dict[str, str]] = [
-            {
-                "role": "system",
-                "content": (
-                    f"{system_prompt}\n\n"
-                    "Respond ONLY with a single valid JSON object conforming to this JSON Schema:\n"
-                    f"{schema_json}\n"
-                    "Do not output executable HTML, JavaScript, CSS, or shell commands."
-                ),
-            },
-            {
-                "role": "user",
-                "content": json.dumps(user_payload, ensure_ascii=False),
-            },
-        ]
+        schema_json = json.dumps(response_model.model_json_schema(),separators=(",",":"))
+        system_text = (
+            f"{system_prompt}\n\n"
+            "Respond ONLY with a single valid JSON object matching the requested schema. "
+            "Do not output executable HTML, JavaScript, CSS, or shell commands."
+        )
+        user_text=json.dumps(user_payload,ensure_ascii=False,separators=(",",":"))
 
         start = time.monotonic()
         last_error: str | None = None
@@ -204,11 +197,20 @@ class OpenAICompatibleProvider(LLMProvider):
             transport=self._transport,
         ) as client:
             for attempt in range(retries + 1):
+                if attempt and before_retry is not None:
+                    await before_retry()
+                # JSON Schema-capable providers receive the schema in response_format;
+                # send it in the text only when the provider uses JSON-object mode.
+                response_format={"type":"json_object"} if force_json_object else self._build_response_format(response_model)
+                message_system=system_text if response_format.get("type")=="json_schema" else system_text+"\nJSON Schema:"+schema_json
+                messages=[{"role":"system","content":message_system},{"role":"user","content":user_text}]
                 req_body = self._build_request_body(
                     messages,
                     response_model,
                     force_json_object=force_json_object,
                 )
+                if max_output_tokens is not None:
+                    req_body["max_tokens"]=max_output_tokens
                 try:
                     response = await client.post(endpoint, json=req_body)
                 except httpx.TimeoutException as exc:
@@ -231,16 +233,19 @@ class OpenAICompatibleProvider(LLMProvider):
                     raise err from exc
 
                 if response.status_code >= 400:
-                    body_text = response.text[:400]
+                    body_text = response.text
+                    if self._api_key:
+                        body_text = body_text.replace(self._api_key, '[REDACTED]')
+                    body_text = body_text[:400]
                     category = classify_http_error(response.status_code, body_text)
                     retry_after = parse_retry_after_seconds(response.headers.get("Retry-After"))
 
-                    # Graceful downgrade from strict json_schema to json_object only if provider rejects schema mode
+                    # Try JSON-object mode once if schema mode was rejected or
+                    # failed to generate valid JSON. Pydantic still validates it.
                     if (
-                        category == ErrorCategory.UNSUPPORTED_PARAMETER
-                        and not force_json_object
+                        category in {ErrorCategory.UNSUPPORTED_PARAMETER, ErrorCategory.VALIDATION}
+                        and response_format.get("type") == "json_schema"
                         and self._capabilities.json_object_mode
-                        and self._capabilities.json_schema_mode
                         and attempt < retries
                     ):
                         force_json_object = True
@@ -252,13 +257,14 @@ class OpenAICompatibleProvider(LLMProvider):
                         category=category,
                         status_code=response.status_code,
                         retry_after_seconds=retry_after,
+                        response_headers=dict(response.headers),
                     )
-                    if category in RETRYABLE_CATEGORIES and attempt < retries:
+                    if response.status_code != 413 and category in RETRYABLE_CATEGORIES and attempt < retries:
                         # Avoid sleeping very long Retry-After in-loop; let router fall back instead.
                         if retry_after is not None and retry_after > 5.0:
                             raise err
                         await asyncio.sleep(
-                            compute_backoff_seconds(attempt, retry_after_seconds=retry_after)
+                            compute_backoff_seconds(attempt, base_seconds=3.0 if category == ErrorCategory.TRANSIENT else 0.5, retry_after_seconds=retry_after)
                         )
                         continue
                     raise err
@@ -286,9 +292,12 @@ class OpenAICompatibleProvider(LLMProvider):
                         retry_count=attempt,
                         is_mock=False,
                         reasoning_included_in_total=self._capabilities.reasoning_included_in_total,
+                        response_headers=dict(response.headers),
                     )
                 except ValidationError as exc:
                     last_error = str(exc)
+                    if self._api_key:
+                        last_error = last_error.replace(self._api_key, '[REDACTED]')
                     if attempt < retries:
                         messages.append({"role": "assistant", "content": str(content)})
                         messages.append(

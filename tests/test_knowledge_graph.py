@@ -188,53 +188,6 @@ def test_graph_size_limits_mark_truncated(tmp_path: Path) -> None:
     assert len(kg.nodes) <= 10
 
 
-def test_non_destructive_migration_adds_context_column(tmp_path: Path) -> None:
-    db_path = tmp_path / "legacy.db"
-    # Simulate a Milestone 1 database without the `context` column
-    conn = sqlite3.connect(str(db_path))
-    conn.executescript(
-        """
-        CREATE TABLE repositories (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            owner TEXT NOT NULL, repo TEXT NOT NULL,
-            owner_lower TEXT NOT NULL, repo_lower TEXT NOT NULL,
-            canonical_url TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-            UNIQUE(owner_lower, repo_lower)
-        );
-        CREATE TABLE repository_versions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            repository_id INTEGER NOT NULL, commit_sha TEXT NOT NULL,
-            status TEXT NOT NULL, description TEXT, default_branch TEXT NOT NULL,
-            profile_json TEXT NOT NULL, tree_truncated INTEGER NOT NULL DEFAULT 0,
-            total_files_discovered INTEGER NOT NULL DEFAULT 0,
-            files_downloaded INTEGER NOT NULL DEFAULT 0, bytes_downloaded INTEGER NOT NULL DEFAULT 0,
-            indexed_at TEXT NOT NULL, UNIQUE(repository_id, commit_sha)
-        );
-        CREATE TABLE technologies (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            version_id INTEGER NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL,
-            version TEXT, source_file TEXT NOT NULL, evidence TEXT NOT NULL,
-            confidence REAL NOT NULL, evidence_classification TEXT NOT NULL
-        );
-        INSERT INTO repositories (owner, repo, owner_lower, repo_lower, canonical_url, created_at, updated_at)
-        VALUES ('pallets', 'flask', 'pallets', 'flask', 'https://github.com/pallets/flask', '2026-01-01', '2026-01-01');
-        INSERT INTO repository_versions (repository_id, commit_sha, status, default_branch, profile_json, indexed_at)
-        VALUES (1, 'oldsha', 'complete', 'main', '{}', '2026-01-01');
-        INSERT INTO technologies (version_id, name, category, version, source_file, evidence, confidence, evidence_classification)
-        VALUES (1, 'Flask', 'framework', '3.0', 'pyproject.toml', 'declared', 0.9, 'declared_dependency');
-        """
-    )
-    conn.close()
-
-    db = RepositoryDatabase(db_path)
-    db.initialize()
-    techs = db.get_technologies("pallets", "flask", "oldsha")
-    assert techs is not None
-    assert len(techs) == 1
-    assert techs[0].name == "Flask"
-    assert techs[0].context == TechnologyContext.CORE_RUNTIME
-
-
 def test_technology_contextual_classification_for_examples_and_tests() -> None:
     detector = TechnologyDetector()
     results = detector.detect(

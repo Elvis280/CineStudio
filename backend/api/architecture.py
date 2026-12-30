@@ -70,17 +70,18 @@ async def fetch_architecture(
     except ArchitectureRateLimitError as exc:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=str(exc),
+            detail="GitDiagram is rate limiting requests. Please wait before retrying.",
+            headers={"Retry-After": "60"},
         ) from exc
     except ArchitectureResponseError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=str(exc),
+            detail="GitDiagram returned an invalid response. Check the saved diagram and try again.",
         ) from exc
     except ArchitectureProviderError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=str(exc),
+            detail="GitDiagram is temporarily unavailable. Retry shortly.",
         ) from exc
 
 

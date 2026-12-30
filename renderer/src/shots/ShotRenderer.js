@@ -12,6 +12,7 @@
 import { DESIGN_TOKENS } from '../design/designSystem.js';
 import { escapeHtml, highlightCodeLine } from '../templates/SceneTemplateRegistry.js';
 import { sketchUnderlinePath } from '../animations/sketchDraw.js';
+import { narrationFocusCues, mergeFocusCues } from '../engine/NarrationFocus.js';
 
 export const SUPPORTED_SHOT_LAYOUTS = Object.freeze([
   'full_graph',
@@ -32,6 +33,8 @@ export const SUPPORTED_SHOT_ACTIONS = Object.freeze([
   'zoom_to', 'pan_to', 'point_at', 'gesture', 'transition',
 ]);
 
+const inlineJson = (value) => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
+
 const ROLE_COLORS = Object.freeze({
   neutral: { fill: '#fffdf5', stroke: '#1e2022', badge: '#e8f1f2', text: '#1a535c' },
   input:   { fill: '#e6f4f1', stroke: '#1a535c', badge: '#1a535c', text: '#ffffff' },
@@ -47,7 +50,7 @@ const ROLE_COLORS = Object.freeze({
  * Respects normalized x/y hints (0..1) when supplied by the visual director.
  */
 export function layoutDirectedGraph(nodes, edges, viewport = { x: 0, y: 0, width: 1760, height: 680 }) {
-  const padX = 130;
+  const padX = Math.min(170, Math.max(95, viewport.width * 0.10));
   const padY = 105;
   const usableW = Math.max(200, viewport.width - padX * 2);
   const usableH = Math.max(180, viewport.height - padY * 2);
@@ -101,6 +104,20 @@ export function layoutDirectedGraph(nodes, edges, viewport = { x: 0, y: 0, width
     if (!layers.has(d)) layers.set(d, []);
     layers.get(d).push(n);
   });
+
+  // Barycenter ordering reduces unnecessary crossings in branching/merging DAGs.
+  const parentIds = new Map(nodes.map(n => [n.id, []]));
+  edges.forEach(e => { if (parentIds.has(e.to_id) && byId.has(e.from_id)) parentIds.get(e.to_id).push(e.from_id); });
+  const rank = new Map();
+  for (let d = 0; d <= maxLayer; d++) {
+    const group = layers.get(d) || [];
+    const score = n => {
+      const parents = (parentIds.get(n.id) || []).filter(id => rank.has(id));
+      return parents.length ? parents.reduce((sum,id)=>sum+rank.get(id),0)/parents.length : 0.5;
+    };
+    if (d > 0) group.sort((a,b)=>score(a)-score(b));
+    group.forEach((n,i)=>rank.set(n.id,(i+0.5)/Math.max(1,group.length)));
+  }
 
   const positioned = new Map();
   // Detect whether supplied x/y hints would collide (too close for node boxes)
@@ -189,7 +206,7 @@ function resolveEventTime(ev, shotStart, shotDur) {
   return Number((shotStart + Math.max(0, Math.min(shotDur - 0.1, shotDur * ratio))).toFixed(3));
 }
 
-function renderGraphSvg(shot, viewport, animLines, shotStart, shotDur) {
+function renderGraphSvg(shot, viewport, animLines, shotStart, shotDur, focusOut=[], doodleRegistry=null) {
   const nodes = Array.isArray(shot.nodes) ? shot.nodes : [];
   const edges = Array.isArray(shot.edges) ? shot.edges : [];
   if (!nodes.length) return '';
@@ -199,6 +216,7 @@ function renderGraphSvg(shot, viewport, animLines, shotStart, shotDur) {
   const sid = shot.shot_id;
   const edgeEls = [];
   const pulseEls = [];
+  const scaffoldEls = [];
 
   edges.forEach((e) => {
     const src = positioned.get(e.from_id);
@@ -209,12 +227,13 @@ function renderGraphSvg(shot, viewport, animLines, shotStart, shotDur) {
     const eid = safeId(sid, `edge-${e.id}`);
     const mid = cubicBezierPoint(spec.start, spec.c1, spec.c2, spec.end, 0.5);
     const dashInit = e.initial_visible ? 0 : spec.approxLen;
+    if (!e.initial_visible) scaffoldEls.push(`<path d="${spec.d}" fill="none" stroke="#1a535c" stroke-width="3" stroke-dasharray="8 10" opacity=".18"/>`);
     edgeEls.push(`
       <g id="${eid}" data-edge-id="${escapeHtml(e.id)}" style="opacity:${e.initial_visible ? 1 : 0};">
-        <path id="${eid}-path" d="${spec.d}" stroke="${e.is_inferred ? '#64748b' : '#1e2022'}" stroke-width="5.5" stroke-linecap="round" fill="none"
+        <path id="${eid}-path" d="${spec.d}" stroke="${e.is_inferred ? '#64748b' : '#1e2022'}" stroke-width="4.2" stroke-linecap="round" fill="none"
           ${e.is_inferred ? '' : `stroke-dasharray="${spec.approxLen}" stroke-dashoffset="${dashInit}"`}
           marker-end="url(#${safeId(sid, 'arrow')})" />
-        ${e.label ? `<g transform="translate(${mid.x}, ${mid.y - 18})"><rect x="-34" y="-14" width="68" height="26" rx="8" fill="#fffdf5" stroke="#1e2022" stroke-width="2"/><text x="0" y="5" text-anchor="middle" font-size="15" font-weight="800" fill="#1a535c">${escapeHtml(e.label)}</text></g>` : ''}
+        ${e.label ? `<g transform="translate(${mid.x}, ${mid.y - 18})"><text x="0" y="5" text-anchor="middle" font-size="15" font-weight="800" fill="#1a535c">${escapeHtml(e.label)}</text></g>` : ''}
       </g>`);
   });
 
@@ -224,25 +243,29 @@ function renderGraphSvg(shot, viewport, animLines, shotStart, shotDur) {
     const nid = safeId(sid, `node-${n.id}`);
     const col = ROLE_COLORS[n.color_role] || ROLE_COLORS.neutral;
     const initOp = n.initial_visible ? 1 : 0;
-    if (n.node_kind === 'op') {
-      nodeEls.push(`
-        <g id="${nid}" data-node-id="${escapeHtml(n.id)}" transform="translate(${p.cx}, ${p.cy})" style="opacity:${initOp};">
-          <circle id="${nid}-shape" cx="0" cy="0" r="${p.w / 2}" fill="${col.fill}" stroke="${col.stroke}" stroke-width="5.5" />
-          <text id="${nid}-label" x="0" y="13" text-anchor="middle" font-family="${DESIGN_TOKENS.typography.monoFont}" font-size="40" font-weight="900" fill="${col.stroke}">${escapeHtml(n.label)}</text>
-          ${n.value_text ? `<text id="${nid}-val" x="0" y="${p.w / 2 + 28}" text-anchor="middle" font-family="${DESIGN_TOKENS.typography.monoFont}" font-size="19" font-weight="800" fill="#1a535c">${escapeHtml(n.value_text)}</text>` : ''}
-        </g>`);
-    } else {
-      const rx = -p.w / 2;
-      const ry = -p.h / 2;
-      nodeEls.push(`
-        <g id="${nid}" data-node-id="${escapeHtml(n.id)}" transform="translate(${p.cx}, ${p.cy})" style="opacity:${initOp};">
-          <rect id="${nid}-shape" x="${rx}" y="${ry}" width="${p.w}" height="${p.h}" rx="18" fill="${col.fill}" stroke="${col.stroke}" stroke-width="5" />
-          <rect x="${rx}" y="${ry}" width="${p.w}" height="38" rx="14" fill="${col.badge}" />
-          <text id="${nid}-label" x="0" y="${ry + 27}" text-anchor="middle" font-size="22" font-weight="800" fill="${col.text}">${escapeHtml(n.label)}</text>
-          <text id="${nid}-val" x="0" y="${ry + 68}" text-anchor="middle" font-family="${DESIGN_TOKENS.typography.monoFont}" font-size="22" font-weight="800" fill="#1e2022">${escapeHtml(n.value_text || '')}</text>
-          <text id="${nid}-sec" x="0" y="${ry + 96}" text-anchor="middle" font-family="${DESIGN_TOKENS.typography.monoFont}" font-size="19" font-weight="800" fill="#b45309">${escapeHtml(n.secondary_text || '')}</text>
-        </g>`);
+    const isOp = n.node_kind === 'op';
+    const rx = isOp ? p.w/2 : p.w/2;
+    const ry = isOp ? p.w/2 : Math.max(46,p.h/2);
+    const fontSize = isOp ? 37 : Math.max(17, Math.min(30, 31 - Math.max(0,String(n.label).length-9)));
+    const hasValues = Boolean(n.value_text || n.secondary_text) || (shot.animations || []).some(a=>a.target_id===n.id && a.action==='update_value');
+    const icon = !hasValues && (n.doodle || n.node_kind==='component') ? doodleRegistry?.resolve(n.doodle || n.label) : null;
+    const iconMarkup = icon && !icon.isFallback && icon.path ? `<image href="${escapeHtml(icon.path)}" x="-24" y="-35" width="48" height="48"/>`:'';
+
+    // Clean rounded rectangular boxes for nodes and operators
+    const boxRadius = isOp ? 22 : 16;
+    if (!n.initial_visible) {
+      scaffoldEls.push(`<rect x="${p.cx - rx}" y="${p.cy - ry}" width="${rx * 2}" height="${ry * 2}" rx="${boxRadius}" ry="${boxRadius}" fill="#faf7ed" stroke="#1a535c" stroke-width="3" stroke-dasharray="9 8" opacity=".23"/>`);
     }
+    nodeEls.push(`
+      <g id="${nid}" data-node-id="${escapeHtml(n.id)}" transform="translate(${p.cx}, ${p.cy})" style="opacity:${initOp};">
+        <rect id="${nid}-focus" x="${-rx - 9}" y="${-ry - 9}" width="${rx * 2 + 18}" height="${ry * 2 + 18}" rx="${boxRadius + 6}" ry="${boxRadius + 6}" fill="none" stroke="#d97706" stroke-width="6" stroke-dasharray="10 6" stroke-linecap="round" opacity="0"/>
+        <rect id="${nid}-shape" x="${-rx}" y="${-ry}" width="${rx * 2}" height="${ry * 2}" rx="${boxRadius}" ry="${boxRadius}" fill="${col.fill}" stroke="${col.stroke}" stroke-width="4" />
+        ${iconMarkup}
+        <text id="${nid}-label" x="0" y="${hasValues?-15:iconMarkup?28:10}" text-anchor="middle" font-family="${isOp?DESIGN_TOKENS.typography.monoFont:DESIGN_TOKENS.typography.headingFont}" font-size="${fontSize}" font-weight="850" fill="${col.stroke}">${escapeHtml(n.label)}</text>
+        <text id="${nid}-val" x="0" y="18" text-anchor="middle" font-family="${DESIGN_TOKENS.typography.monoFont}" font-size="21" font-weight="750" fill="#1e2022">${escapeHtml(n.value_text || '')}</text>
+        <text id="${nid}-sec" x="0" y="${ry+28}" text-anchor="middle" font-family="${DESIGN_TOKENS.typography.monoFont}" font-size="20" font-weight="750" fill="#b45309">${escapeHtml(n.secondary_text || '')}</text>
+      </g>`);
+
   });
 
   // Schedule all graph animations deterministically
@@ -272,10 +295,10 @@ function renderGraphSvg(shot, viewport, animLines, shotStart, shotDur) {
     } else if (ev.action === 'update_value' && isNode) {
       const nid = safeId(sid, `node-${ev.target_id}`);
       if (ev.new_value !== null && ev.new_value !== undefined) {
-        animLines.push(`tl.set('#${nid}-val', { textContent: ${JSON.stringify(String(ev.new_value))} }, ${at});`);
+        animLines.push(`tl.set('#${nid}-val', { textContent: ${inlineJson(String(ev.new_value))} }, ${at});`);
       }
       if (ev.new_secondary_value !== null && ev.new_secondary_value !== undefined) {
-        animLines.push(`tl.set('#${nid}-sec', { textContent: ${JSON.stringify(String(ev.new_secondary_value))} }, ${at});`);
+        animLines.push(`tl.set('#${nid}-sec', { textContent: ${inlineJson(String(ev.new_secondary_value))} }, ${at});`);
       }
       animLines.push(`tl.fromTo('#${nid}', { scale: 1.14 }, { scale: 1.0, duration: 0.38, ease: 'back.out(1.8)', transformOrigin: 'center center', immediateRender: false }, ${at});`);
       animLines.push(`tl.to('#${nid}-shape', { stroke: '#f59e0b', strokeWidth: 7, duration: 0.25 }, ${at});`);
@@ -289,7 +312,7 @@ function renderGraphSvg(shot, viewport, animLines, shotStart, shotDur) {
       pulseEls.push(`
         <g id="${pid}" transform="translate(${startPt.x}, ${startPt.y})" style="opacity:0;">
           <circle cx="0" cy="0" r="14" fill="${pColor}" stroke="#1e2022" stroke-width="3" />
-          ${ev.pulse_label ? `<rect x="-38" y="-44" width="76" height="26" rx="8" fill="${pColor}" stroke="#1e2022" stroke-width="2"/><text x="0" y="-26" text-anchor="middle" font-family="${DESIGN_TOKENS.typography.monoFont}" font-size="16" font-weight="900" fill="#ffffff">${escapeHtml(ev.pulse_label)}</text>` : ''}
+          ${ev.pulse_label ? `<text x="0" y="-31" text-anchor="middle" stroke="#faf7ed" stroke-width="5" paint-order="stroke" font-family="${DESIGN_TOKENS.typography.monoFont}" font-size="16" font-weight="900" fill="${pColor}">${escapeHtml(ev.pulse_label)}</text>` : ''}
         </g>`);
       animLines.push(`tl.set('#${eid}', { opacity: 1 }, ${at});`);
       animLines.push(`tl.to('#${eid}-path', { stroke: '${pColor}', strokeWidth: 7.5, duration: 0.2 }, ${at});`);
@@ -307,6 +330,46 @@ function renderGraphSvg(shot, viewport, animLines, shotStart, shotDur) {
     }
   });
 
+  // Persistent single active target: explicit event targets first, transcript mentions second.
+  const edgeById = new Map(edges.map(e=>[e.id,e]));
+  const explicit = (shot.animations||[]).flatMap(ev=>{
+    let id=positioned.has(ev.target_id)?ev.target_id:null;
+    if(edgeById.has(ev.target_id)&&['trace_edge','reverse_trace'].includes(ev.action)){
+      const e=edgeById.get(ev.target_id);id=ev.action==='reverse_trace'?e.from_id:e.to_id;
+    }
+    return id&&['reveal','highlight','update_value','trace_edge','reverse_trace'].includes(ev.action)
+      ? [{id,at:resolveEventTime(ev,shotStart,shotDur)-shotStart,action:ev.action}]:[];
+  });
+  const ready=new Map(nodes.map(n=>[n.id,n.initial_visible?0:Infinity]));
+  for(const ev of shot.animations||[])if(ev.action==='reveal'&&ready.has(ev.target_id))ready.set(ev.target_id,resolveEventTime(ev,shotStart,shotDur)-shotStart);
+  const inferred=narrationFocusCues(nodes.map(n=>({id:n.id,label:n.label,aliases:[n.id]})),shot.subtitles||[],{duration:shotDur})
+    .filter(c=>c.at>=ready.get(c.id)-.1);
+  const cues=mergeFocusCues(explicit,inferred,shotDur,.65);
+  const leaderEls=[];
+  cues.forEach((cue,i)=>{
+    const p=positioned.get(cue.id);if(!p)return;
+    const at=Number((shotStart+cue.at).toFixed(3));
+    const nextAt=shotStart+(cues[i+1]?.at??shotDur-.1);
+    const hold=Math.max(.12,Math.min(2.4,nextAt-at-.05));
+    const nid=safeId(sid,`node-${cue.id}`);
+    const lid=safeId(sid,`focus-leader-${i}`);
+    const lx=Math.max(8,p.cx-p.w/2-60),ly=p.cy+56,tx=p.cx-p.w/2-7,ty=p.cy;
+    const col=cue.action==='reverse_trace'?'#d97706':'#1a535c';
+    leaderEls.push(`<path id="${lid}" d="M ${lx} ${ly} Q ${lx+38} ${ly-14} ${tx} ${ty}" stroke="${col}" stroke-width="5" stroke-linecap="round" fill="none" stroke-dasharray="8 7" opacity="0"/>`);
+    // Reset other rings and existing outline accents before activating this target.
+    nodes.forEach(n=>{
+      const nsel=safeId(sid,`node-${n.id}`);
+      const base=ROLE_COLORS[n.color_role]||ROLE_COLORS.neutral;
+      animLines.push(`tl.set('#${nsel}-focus',{opacity:0},${at});`);
+      if(n.id!==cue.id)animLines.push(`tl.to('#${nsel}-shape',{stroke:'${base.stroke}',strokeWidth:4,duration:.2},${at});`);
+    });
+    animLines.push(`tl.to('#${nid}-focus',{opacity:1,stroke:'${col}',duration:.2},${at});`);
+    animLines.push(`tl.fromTo('#${lid}',{opacity:0,strokeDashoffset:25},{opacity:.9,strokeDashoffset:0,duration:.5,immediateRender:false},${at});`);
+    animLines.push(`tl.to('#${lid}',{opacity:0,duration:.25},${(at+Math.min(hold,1.3)).toFixed(3)});`);
+    animLines.push(`tl.to('#${nid}-focus',{opacity:0,duration:.2},${(at+hold).toFixed(3)});`);
+    focusOut.push({...cue,x:(viewport.offsetX||0)+p.cx,y:(viewport.offsetY||0)+p.cy});
+  });
+
   return `
     <svg id="${safeId(sid, 'graph-svg')}" viewBox="0 0 ${viewport.width} ${viewport.height}" width="${viewport.width}" height="${viewport.height}" style="display:block;overflow:visible;">
       <defs>
@@ -314,7 +377,9 @@ function renderGraphSvg(shot, viewport, animLines, shotStart, shotDur) {
           <path d="M 1 1 L 11 6 L 1 11 z" fill="#1e2022" />
         </marker>
       </defs>
+      ${scaffoldEls.join('\n')}
       ${edgeEls.join('\n')}
+      ${leaderEls.join('\n')}
       ${nodeEls.join('\n')}
       ${pulseEls.join('\n')}
     </svg>`;
@@ -362,7 +427,7 @@ function renderObjectsHtml(shot, viewport, doodleRegistry, techRegistry, animLin
     } else if (ev.action === 'hide') {
       animLines.push(`tl.to('#${oid}', { opacity: 0, duration: ${dur} }, ${at});`);
     } else if (ev.action === 'update_value' && ev.new_value !== undefined) {
-      animLines.push(`tl.set('#${oid}', { textContent: ${JSON.stringify(String(ev.new_value))} }, ${at});`);
+      animLines.push(`tl.set('#${oid}', { textContent: ${inlineJson(String(ev.new_value))} }, ${at});`);
     } else if (ev.action === 'highlight') {
       animLines.push(`tl.to('#${oid}', { scale: 1.08, duration: ${dur} }, ${at});`);
     }
@@ -382,16 +447,18 @@ export function renderShot(shot, context = {}) {
   } = context;
 
   const sid = shot.shot_id;
+  if (!/^[A-Za-z][A-Za-z0-9_-]{0,79}$/.test(sid)) throw new Error('Invalid shot ID');
   const layout = shot.layout || 'full_graph';
   const shotStart = Number(shot.start_seconds || 0);
   const shotDur = Number(shot.duration_seconds || 8);
   const showCharacter = Boolean(shot.character?.visible);
   const hideMascot = !showCharacter;
   const animLines = [];
+  const focusCues=[];
 
   const provLabel = shot.provenance === 'verified_source'
     ? 'Verified pinned source'
-    : (shot.provenance === 'documented_example' ? 'Documented example' : 'Illustrative example');
+    : (shot.provenance === 'static_approximation' ? 'Static call graph' : shot.provenance === 'documented_example' ? 'Documented example' : 'Illustrative example');
   const underlineD = sketchUnderlinePath(0, 14, 420, { seed: sid.length + 11 });
 
   const headerHtml = `
@@ -408,11 +475,11 @@ export function renderShot(shot, context = {}) {
   const camId = safeId(sid, 'cam');
 
   if (layout === 'full_graph') {
-    const vp = { width: 1760, height: 670 };
-    const graphHtml = renderGraphSvg(shot, vp, animLines, shotStart, shotDur);
+    const vp = { width: 1470, height: 670, offsetX:380, offsetY:205 };
+    const graphHtml = renderGraphSvg(shot, vp, animLines, shotStart, shotDur, focusCues, doodleRegistry);
     const objHtml = renderObjectsHtml(shot, vp, doodleRegistry, techRegistry, animLines, shotStart, shotDur);
     contentHtml = `
-      <div class="rs-card" style="position:absolute;left:80px;top:210px;width:${vp.width}px;height:${vp.height}px;overflow:hidden;background:#fffdf5;">
+      <div class="rs-graph-plane" style="position:absolute;left:${vp.offsetX}px;top:${vp.offsetY}px;width:${vp.width}px;height:${vp.height}px;overflow:visible;">
         <div id="${camId}" style="width:100%;height:100%;transform-origin:center center;position:relative;">
           ${graphHtml}
           ${objHtml}
@@ -422,20 +489,20 @@ export function renderShot(shot, context = {}) {
     const snippet = shot.code_snippet || {};
     const startLine = Number(snippet.start_line || 1);
     const lines = String(snippet.code || '').replace(/\r\n/g, '\n').split('\n').slice(0, 20);
-    const graphVp = { width: 920, height: 670 };
-    const graphHtml = renderGraphSvg(shot, graphVp, animLines, shotStart, shotDur);
+    const graphVp = { width: 690, height: 670, offsetX:1150, offsetY:210 };
+    const graphHtml = renderGraphSvg(shot, graphVp, animLines, shotStart, shotDur,focusCues,doodleRegistry);
     contentHtml = `
-      <div class="rs-card" style="position:absolute;left:70px;top:210px;width:830px;height:670px;overflow:hidden;background:#fcfaf2;">
+      <div class="rs-card" style="position:absolute;left:380px;top:210px;width:740px;height:670px;overflow:hidden;background:#fcfaf2;">
         <div style="padding:12px 22px;background:${DESIGN_TOKENS.colors.teal};color:#fff;font-family:${DESIGN_TOKENS.typography.monoFont};font-size:18px;font-weight:700;display:flex;justify-content:space-between;">
           <span>${escapeHtml(snippet.path || 'source.py')}</span>
           <span style="opacity:0.85;">${escapeHtml(String(snippet.commit_sha || '').slice(0, 12))}</span>
         </div>
-        <pre style="margin:0;padding:18px 18px;font-family:${DESIGN_TOKENS.typography.monoFont};font-size:21px;line-height:1.54;overflow:hidden;">${lines.map((ln, idx) => {
+        <pre style="margin:0;padding:18px 18px;font-family:${DESIGN_TOKENS.typography.monoFont};font-size:19px;line-height:1.45;overflow:hidden;">${lines.map((ln, idx) => {
           const num = startLine + idx;
           return `<div id="${safeId(sid, `line-${num}`)}" style="display:flex;gap:14px;padding:2px 8px;border-radius:6px;border-left:4px solid transparent;"><span style="color:#9ca3af;min-width:34px;text-align:right;">${num}</span><span>${highlightCodeLine(ln, snippet.language || 'python')}</span></div>`;
         }).join('')}</pre>
       </div>
-      <div class="rs-card" style="position:absolute;left:930px;top:210px;width:${graphVp.width}px;height:${graphVp.height}px;overflow:hidden;background:#fffdf5;">
+      <div class="rs-graph-plane" style="position:absolute;left:${graphVp.offsetX}px;top:${graphVp.offsetY}px;width:${graphVp.width}px;height:${graphVp.height}px;overflow:visible;">
         <div id="${camId}" style="width:100%;height:100%;transform-origin:center center;position:relative;">
           ${graphHtml}
         </div>
@@ -455,12 +522,12 @@ export function renderShot(shot, context = {}) {
     });
   } else if (layout === 'centered_equation') {
     const terms = Array.isArray(shot.equation_terms) ? shot.equation_terms : [];
-    const vp = { width: 1760, height: 670 };
+    const vp = { width: 1470, height: 670 };
     const objHtml = renderObjectsHtml(shot, vp, doodleRegistry, techRegistry, animLines, shotStart, shotDur);
     contentHtml = `
-      <div id="${camId}" style="position:absolute;left:80px;top:210px;width:${vp.width}px;height:${vp.height}px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:34px;">
+      <div id="${camId}" style="position:absolute;left:380px;top:210px;width:${vp.width}px;height:${vp.height}px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:34px;">
         <div style="display:flex;align-items:center;justify-content:center;gap:22px;flex-wrap:wrap;">
-          ${terms.map((term, i) => `<div id="${safeId(sid, `term-${i}`)}" class="rs-card" style="padding:26px 38px;font-family:${DESIGN_TOKENS.typography.monoFont};font-size:48px;font-weight:900;color:${i % 2 === 0 ? '#1a535c' : '#b45309'};background:${i % 2 === 0 ? '#fffdf5' : '#fef3c7'};opacity:0;">${escapeHtml(term)}</div>`).join('')}
+          ${terms.map((term, i) => `<div id="${safeId(sid, `term-${i}`)}" class="rs-open-note" style="padding:26px 38px;font-family:${DESIGN_TOKENS.typography.monoFont};font-size:48px;font-weight:900;color:${i % 2 === 0 ? '#1a535c' : '#b45309'};background:${i % 2 === 0 ? '#fffdf5' : '#fef3c7'};opacity:0;">${escapeHtml(term)}</div>`).join('')}
         </div>
         ${objHtml}
       </div>`;
@@ -470,9 +537,9 @@ export function renderShot(shot, context = {}) {
     });
   } else {
     // hero_demo / split_demo / comparison / tech_grid / full_code fallback renderer using typed objects
-    const vp = hideMascot ? { width: 1760, height: 670 } : { width: 1280, height: 670 };
-    const leftX = hideMascot ? 80 : 540;
-    const graphHtml = (shot.nodes || []).length ? renderGraphSvg(shot, vp, animLines, shotStart, shotDur) : '';
+    const vp = hideMascot ? { width: 1470, height: 670, offsetX:380, offsetY:210 } : { width: 1280, height: 670, offsetX:540, offsetY:210 };
+    const leftX = hideMascot ? 380 : 540;
+    const graphHtml = (shot.nodes || []).length ? renderGraphSvg(shot, vp, animLines, shotStart, shotDur, focusCues, doodleRegistry) : '';
     const objHtml = renderObjectsHtml(shot, vp, doodleRegistry, techRegistry, animLines, shotStart, shotDur);
     contentHtml = `
       <div id="${camId}" style="position:absolute;left:${leftX}px;top:210px;width:${vp.width}px;height:${vp.height}px;position:absolute;">
@@ -498,6 +565,7 @@ export function renderShot(shot, context = {}) {
     errors: [],
     warnings: [],
     hideMascot,
+    focusCues,
     html: `<section class="rs-shot" id="${escapeHtml(sid)}" data-layout="${escapeHtml(layout)}" style="position:absolute;inset:0;opacity:0;">\n${headerHtml}\n${contentHtml}\n</section>`,
     script: animLines.join('\n'),
   };

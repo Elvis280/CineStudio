@@ -12,7 +12,6 @@ from backend.intelligence.capabilities import ProviderConfig, RouterConfig, load
 from backend.intelligence.provider import LLMProvider
 from backend.intelligence.providers.gemini_provider import GeminiProvider
 from backend.intelligence.providers.groq_provider import GroqProvider
-from backend.intelligence.providers.mock_provider import MockLLMProvider
 from backend.intelligence.providers.openai_compatible import OpenAICompatibleProvider
 
 
@@ -93,6 +92,13 @@ class ProviderRegistry:
         transport_map = transports or {}
 
         for name, pcfg in router_cfg.providers.items():
+            # Never transmit a user-supplied key to a configurable third-party URL.
+            byok_endpoints = {"groq": "https://api.groq.com/openai/v1", "gemini": "https://generativelanguage.googleapis.com/v1beta/openai"}
+            if settings.byok_active and (
+                pcfg.adapter not in byok_endpoints or pcfg.base_url.rstrip("/") != byok_endpoints[pcfg.adapter]
+            ):
+                registry._entries[name] = RegisteredProvider(name, pcfg, None, False, "Only user-supplied Groq and Gemini keys are available in BYOK mode.")
+                continue
             if not pcfg.enabled:
                 registry._entries[name] = RegisteredProvider(
                     name=name,
@@ -103,18 +109,13 @@ class ProviderRegistry:
                 )
                 continue
 
+            if pcfg.adapter not in {"groq", "gemini", "openai_compatible"}:
+                registry._entries[name] = RegisteredProvider(name, pcfg, None, False, "Unsupported provider adapter.")
+                continue
+
             api_key = _resolve_api_key(pcfg, settings)
             model = _resolve_model(pcfg, settings)
             transport = transport_map.get(name)
-
-            if pcfg.adapter == "mock":
-                registry._entries[name] = RegisteredProvider(
-                    name=name,
-                    config=pcfg,
-                    provider=MockLLMProvider(model_name=model or "deterministic-mock-v1"),
-                    available=True,
-                )
-                continue
 
             if not model:
                 registry._entries[name] = RegisteredProvider(
@@ -126,13 +127,13 @@ class ProviderRegistry:
                 )
                 continue
 
-            if pcfg.api_key_env and not api_key and pcfg.adapter in {"groq", "gemini"}:
+            if not api_key and pcfg.adapter in {"groq", "gemini"}:
                 registry._entries[name] = RegisteredProvider(
                     name=name,
                     config=pcfg,
                     provider=None,
                     available=False,
-                    reason=f"Missing credential env var '{pcfg.api_key_env}'.",
+                    reason="No user-supplied API key." if settings.byok_active else f"Missing credential env var '{pcfg.api_key_env}'.",
                 )
                 continue
 
@@ -183,6 +184,8 @@ class ProviderRegistry:
 
 
 def _resolve_api_key(pcfg: ProviderConfig, settings: Settings) -> str | None:
+    if settings.byok_active:
+        return {"groq": settings.groq_api_key, "gemini": settings.gemini_api_key}.get(pcfg.adapter)
     if pcfg.api_key_env == "GROQ_API_KEY" and settings.groq_api_key:
         return settings.groq_api_key
     if pcfg.api_key_env == "GEMINI_API_KEY" and settings.gemini_api_key:

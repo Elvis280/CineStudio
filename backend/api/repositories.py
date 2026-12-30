@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 
 from backend.ingestion.github_client import (
     GitHubNotFoundError,
+    GitHubPrivateRepositoryError,
     GitHubRateLimitError,
     GitHubUpstreamError,
 )
@@ -48,19 +49,21 @@ async def index_repository(
     except GitHubNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
+            detail="GitHub repository or revision not found. Check the URL and make sure it is public.",
         ) from exc
     except GitHubRateLimitError as exc:
         headers = {"Retry-After": "60"} if exc.reset_at else None
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=str(exc),
+            detail="GitHub API rate limit reached. Wait for quota to reset, then try again.",
             headers=headers,
         ) from exc
+    except GitHubPrivateRepositoryError as exc:
+        raise HTTPException(403, "RepoSketch accepts public GitHub repositories only.") from exc
     except GitHubUpstreamError as exc:
         raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=str(exc),
+            status_code=status.HTTP_403_FORBIDDEN if exc.status_code in {401,403} else status.HTTP_502_BAD_GATEWAY,
+            detail="GitHub refused access. Check that the repository is public and GITHUB_TOKEN is valid." if exc.status_code in {401,403} else "GitHub is temporarily unavailable. Retry shortly.",
         ) from exc
 
 

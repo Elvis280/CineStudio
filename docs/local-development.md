@@ -1,32 +1,51 @@
-# Local Development (`docs/local-development.md`)
+# Local development
 
-## 1. Backend
-```powershell
-.venv\Scripts\uvicorn.exe backend.main:app --host 127.0.0.1 --port 8010
-```
-*(Or port `8000` if unused — update `frontend/vite.config.ts` proxy target to match.)*
+Use the commands in the README. RepoSketch has a FastAPI backend on port
+8010 and a Vite frontend on port 5173. The Vite proxy calls the backend.
 
-## 2. Frontend
-```powershell
-cd frontend
-npm install
-npm run dev
-```
-Open `http://127.0.0.1:5173`. Vite proxies `/api` and `/health` to the backend.
+For a developer demo without a real model call:
 
-## 3. Production Build & Tests
-```powershell
-# Backend Python tests (119 tests)
-.venv\Scripts\pytest.exe -q
+    npm --prefix renderer run demo
 
-# Renderer & frontend JS tests (23 tests)
-node --test renderer/tests/characterEngine.test.mjs renderer/tests/vectorMascot.test.mjs renderer/tests/visualEngine.test.mjs renderer/tests/stickmanEngine.test.mjs frontend/tests/urlValidator.test.mjs
+The generated HTML is under outputs/renderer-demo/composition and uses the same
+composition code as real jobs.
 
-# Frontend TypeScript & Vite build
-cd frontend && npm run build
-```
+## API keys
 
-## Security Notes
-- `/api/videos/jobs/{job_id}/video` serves only validated job-owned `video/final.mp4` files with HTTP byte-range support.
-- Public job responses redact absolute local filesystem paths (`output_dir: ""`).
-- Arbitrary live screenshot capture remains fail-closed unless `ALLOW_ARBITRARY_PUBLIC_CAPTURE=true` and `EGRESS_PROXY_VERIFIED=true` with verified network-level DNS/egress controls.
+Open Settings in the web app and enter free-tier Groq and/or Gemini API keys.
+A blank provider in BYOK mode is disabled, not silently replaced with a server
+key. Credentials remain only in server memory. Clearing them restores the
+environment configuration, and restarting clears runtime credentials.
+Jobs paused after a restart require their original credential mode to resume.
+Alternatively set GROQ_API_KEY and GEMINI_API_KEY in your private .env.
+
+## Voiceover
+
+Edge TTS supplies English narration and optional Hindi/multilingual voices.
+For Gemini Achird Hinglish narration, use an unbilled Gemini key and local
+Whisper base alignment. If your main Python cannot install Whisper, set
+GEMINI_TTS_WHISPER_PYTHON to a Python installation with openai-whisper and
+GEMINI_TTS_WHISPER_MODEL to a cached multilingual base.pt. The optional Docker
+build includes these dependencies.
+
+## CLI
+
+    python -m backend.cli generate-video --repo https://github.com/psf/requests
+    python -m backend.cli generate-video --repo https://github.com/psf/requests --narration-language hinglish
+    python -m backend.cli generate-video --resume JOB_ID
+
+The command line uses .env credentials and the same VideoOrchestrationService
+as the web app. Avoid running the CLI and a web job simultaneously in the
+same local workspace.
+
+## Artifacts
+
+Every successful job has outputs/jobs/JOB_ID/video/final.mp4 plus captions and
+a manifest. Intermediate evidence, storyboard, audio, timeline and composition
+files are saved next to it. Keep the data and outputs directories if you want
+to preserve old videos and resume work.
+
+## Tests
+
+Run the Python and JavaScript tests from the root. These use mocked providers
+and local files, and do not consume API quota.

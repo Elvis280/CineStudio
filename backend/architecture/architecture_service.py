@@ -11,12 +11,21 @@ from backend.architecture.manual_provider import build_manual_artifact
 from backend.config import Settings
 from backend.models.architecture import (
     ArchitectureArtifact,
+    ArchitectureProviderStatus,
     ManualArchitectureImportRequest,
     SourceReference,
     VersionVerificationStatus,
 )
 from backend.models.repository import RepositoryProfile
 from backend.storage.database import RepositoryDatabase
+
+
+def diagram_ready(artifact: ArchitectureArtifact | None) -> bool:
+    """Only a usable diagram retrieved from GitDiagram can satisfy the video gate."""
+    return bool(artifact and artifact.components and artifact.mermaid_source
+                and artifact.provider_name in {"gitdiagram_mcp", "gitdiagram_markdown"}
+                and artifact.provider_status == ArchitectureProviderStatus.AVAILABLE
+                and artifact.version_status != VersionVerificationStatus.MISMATCH)
 
 
 def validate_source_references(
@@ -124,14 +133,16 @@ class ArchitectureService:
         *,
         provider_override: str | None = None,
         force_refresh: bool = False,
+        commit_sha: str | None = None,
     ) -> ArchitectureArtifact:
-        profile = self._database.get_latest_profile(owner, repo)
+        profile = (self._database.get_profile_by_commit(owner, repo, commit_sha)
+                   if commit_sha else self._database.get_latest_profile(owner, repo))
         if profile is None:
             raise LookupError(f"Repository '{owner}/{repo}' must be indexed before fetching architecture.")
 
         if not force_refresh:
             existing = self._database.get_latest_architecture(owner, repo, profile.commit_sha)
-            if existing is not None:
+            if diagram_ready(existing):
                 return existing
 
         client = GitDiagramClient(

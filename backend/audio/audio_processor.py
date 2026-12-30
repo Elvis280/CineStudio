@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import subprocess
 from pathlib import Path
@@ -50,7 +51,7 @@ def probe_audio_duration(audio_path: Path, *, timeout_seconds: float = 15.0) -> 
     if raw_duration is None:
         raise RuntimeError(f"ffprobe did not report duration for {audio_path}")
     duration = float(raw_duration)
-    if duration <= 0.0:
+    if not math.isfinite(duration) or duration <= 0.0:
         raise RuntimeError(f"Measured audio duration is non-positive ({duration}) for {audio_path}")
     return round(duration, 4)
 

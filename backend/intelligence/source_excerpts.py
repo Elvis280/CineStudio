@@ -161,6 +161,20 @@ def build_source_excerpt(
         else:
             matched_syms = [s.name for s in syms[:4]]
 
+    elif language in {"javascript", "typescript", "tsx"}:
+        # Optional Tree-sitter source ranges, using the original unredacted source
+        # only for syntax locations; emitted text is always redacted.
+        from backend.intelligence.semantic_parsers import parse_source
+        result = parse_source(full_source,language,file_path)
+        syms=result.get("symbols",[])
+        wanted={s.lower() for s in preferred_symbols or []}
+        target=next((s for s in syms if s["name"].lower() in wanted or s["qualified"].lower() in wanted),None)
+        target=target or (syms[0] if syms else None)
+        if target:
+            start_line=max(1,target["line"])
+            end_line=min(total,max(start_line,min(target["end"],start_line+max_lines-1)))
+            matched_syms=[target["qualified"]]
+
     snippet = "\n".join(lines[start_line - 1 : end_line])
     digest = hashlib.sha256(f"{repository_id}:{commit_sha}:{file_path}:{start_line}:{end_line}:{snippet}".encode("utf-8")).hexdigest()[:16]
     return SourceExcerpt(

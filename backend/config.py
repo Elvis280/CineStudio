@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -58,12 +58,19 @@ class Settings:
     max_graph_nodes: int = 5_000
     max_graph_edges: int = 15_000
     max_subgraph_depth: int = 2
+    semantic_max_files: int = 30
+    semantic_max_file_bytes: int = 128_000
+    semantic_max_bytes: int = 1_000_000
+    semantic_max_seconds: float = 20.0
+    semantic_max_depth: int = 5
+    semantic_max_flow_nodes: int = 30
 
     # Milestone 3 & 3.1: Storytelling & Multi-Provider LLM Routing settings
-    llm_provider: str = "disabled"  # router | mock | openai_compatible | disabled
+    llm_provider: str = "disabled"  # router | disabled
     llm_router_config: Path = Path("config/llm_providers.yaml")
-    groq_api_key: str | None = None
-    gemini_api_key: str | None = None
+    groq_api_key: str | None = field(default=None, repr=False)
+    gemini_api_key: str | None = field(default=None, repr=False)
+    byok_active: bool = False
     gemini_model: str | None = None
     llm_base_url: str | None = None
     llm_api_key: str | None = None
@@ -72,30 +79,29 @@ class Settings:
     llm_max_retries: int = 2
     max_context_tokens: int = 12_000
     max_source_files_per_generation: int = 8
-    max_llm_calls_per_generation: int = 20
-    max_generation_seconds: float = 180.0
+    max_llm_calls_per_generation: int | None = None
     max_total_tokens_per_generation: int = 60_000
 
     # Milestone 5: Audio Synthesis & Synchronization settings
     audio_provider: str = "edge_tts"  # edge_tts | disabled
-    tts_voice: str = "en-AU-WilliamMultilingualNeural"
-    tts_rate: str = "+0%"
-    tts_pitch: str = "+0Hz"
-    tts_volume: str = "+0%"
-    tts_timeout_seconds: float = 45.0
-    tts_max_retries: int = 2
+    gemini_tts_free_tier: bool = False
+    gemini_tts_whisper_python: str | None = None
+    gemini_tts_whisper_model: str | None = None
     audio_cache_dir: Path = Path("data/audio_cache")
-    scene_intro_padding_seconds: float = 0.45
-    scene_outro_padding_seconds: float = 0.65
 
     # Milestone 7: Application Discovery & Secure Screenshot Capture settings
     screenshot_cache_dir: Path = Path("data/screenshots")
     screenshot_timeout_seconds: float = 20.0
     screenshot_max_age_hours: float = 24.0
-    screenshot_max_pages: int = 3
     # Milestone 8: Fail-closed egress policy for arbitrary user-supplied URL capture
     allow_arbitrary_public_capture: bool = False
     egress_proxy_verified: bool = False
+    access_token: str | None = None
+    secure_session_cookie: bool = False
+    serve_frontend: bool = False
+    public_deployment: bool = False
+    local_docker_workspace: bool = False
+    free_tier_confirmed: bool = False
 
     @property
     def is_github_authenticated(self) -> bool:
@@ -124,7 +130,7 @@ def get_settings() -> Settings:
         provider = "auto"
 
     llm_provider = os.getenv("LLM_PROVIDER", "disabled").strip().lower() or "disabled"
-    if llm_provider not in {"router", "mock", "openai_compatible", "disabled"}:
+    if llm_provider not in {"router", "disabled"}:
         llm_provider = "disabled"
 
     router_config = Path(
@@ -168,6 +174,12 @@ def get_settings() -> Settings:
         max_graph_nodes=_parse_int_env("MAX_GRAPH_NODES", 5_000, minimum=10),
         max_graph_edges=_parse_int_env("MAX_GRAPH_EDGES", 15_000, minimum=10),
         max_subgraph_depth=_parse_int_env("MAX_SUBGRAPH_DEPTH", 2, minimum=1),
+        semantic_max_files=_parse_int_env("SEMANTIC_MAX_FILES", 30),
+        semantic_max_file_bytes=_parse_int_env("SEMANTIC_MAX_FILE_BYTES", 128_000),
+        semantic_max_bytes=_parse_int_env("SEMANTIC_MAX_BYTES", 1_000_000),
+        semantic_max_seconds=_parse_float_env("SEMANTIC_MAX_SECONDS", 20.0),
+        semantic_max_depth=_parse_int_env("SEMANTIC_MAX_DEPTH", 5),
+        semantic_max_flow_nodes=_parse_int_env("SEMANTIC_MAX_FLOW_NODES", 30),
         llm_provider=llm_provider,
         llm_router_config=router_config,
         groq_api_key=groq_api_key,
@@ -180,23 +192,22 @@ def get_settings() -> Settings:
         llm_max_retries=_parse_int_env("LLM_MAX_RETRIES", 2, minimum=0),
         max_context_tokens=_parse_int_env("MAX_CONTEXT_TOKENS", 12_000, minimum=500),
         max_source_files_per_generation=_parse_int_env("MAX_SOURCE_FILES_PER_GENERATION", 8, minimum=1),
-        max_llm_calls_per_generation=_parse_int_env("MAX_LLM_CALLS_PER_GENERATION", 20, minimum=1),
-        max_generation_seconds=_parse_float_env("MAX_GENERATION_SECONDS", 180.0, minimum=5.0),
+        max_llm_calls_per_generation=None,  # No global request count; provider quotas still apply.
         max_total_tokens_per_generation=_parse_int_env("MAX_TOTAL_TOKENS_PER_GENERATION", 60_000, minimum=500),
         audio_provider=(os.getenv("AUDIO_PROVIDER", "edge_tts").strip().lower() or "edge_tts"),
-        tts_voice=(os.getenv("TTS_VOICE", "en-AU-WilliamMultilingualNeural").strip() or "en-AU-WilliamMultilingualNeural"),
-        tts_rate=(os.getenv("TTS_RATE", "+0%").strip() or "+0%"),
-        tts_pitch=(os.getenv("TTS_PITCH", "+0Hz").strip() or "+0Hz"),
-        tts_volume=(os.getenv("TTS_VOLUME", "+0%").strip() or "+0%"),
-        tts_timeout_seconds=_parse_float_env("TTS_TIMEOUT_SECONDS", 45.0, minimum=5.0),
-        tts_max_retries=_parse_int_env("TTS_MAX_RETRIES", 2, minimum=0),
+        gemini_tts_free_tier=os.getenv("GEMINI_TTS_FREE_TIER", "false").strip().lower() in {"1", "true", "yes"},
+        gemini_tts_whisper_python=os.getenv("GEMINI_TTS_WHISPER_PYTHON") or None,
+        gemini_tts_whisper_model=os.getenv("GEMINI_TTS_WHISPER_MODEL") or None,
         audio_cache_dir=Path(os.getenv("AUDIO_CACHE_DIR", "data/audio_cache").strip() or "data/audio_cache"),
-        scene_intro_padding_seconds=_parse_float_env("SCENE_INTRO_PADDING_SECONDS", 0.45, minimum=0.0),
-        scene_outro_padding_seconds=_parse_float_env("SCENE_OUTRO_PADDING_SECONDS", 0.65, minimum=0.0),
         screenshot_cache_dir=Path(os.getenv("SCREENSHOT_CACHE_DIR", "data/screenshots").strip() or "data/screenshots"),
         screenshot_timeout_seconds=_parse_float_env("SCREENSHOT_TIMEOUT_SECONDS", 20.0, minimum=2.0),
         screenshot_max_age_hours=_parse_float_env("SCREENSHOT_MAX_AGE_HOURS", 24.0, minimum=0.0),
-        screenshot_max_pages=_parse_int_env("SCREENSHOT_MAX_PAGES", 3, minimum=1),
         allow_arbitrary_public_capture=os.getenv("ALLOW_ARBITRARY_PUBLIC_CAPTURE", "false").strip().lower() in {"1", "true", "yes"},
         egress_proxy_verified=os.getenv("EGRESS_PROXY_VERIFIED", "false").strip().lower() in {"1", "true", "yes"},
+        access_token=os.getenv("REPOSKETCH_ACCESS_TOKEN") or None,
+        secure_session_cookie=os.getenv("REPOSKETCH_SECURE_COOKIE","false").lower() in {"1","true","yes"},
+        serve_frontend=os.getenv("REPOSKETCH_SERVE_FRONTEND","false").lower() in {"1","true","yes"},
+        public_deployment=os.getenv("REPOSKETCH_PUBLIC_DEPLOYMENT","false").lower() in {"1","true","yes"},
+        local_docker_workspace=os.getenv("REPOSKETCH_LOCAL_DOCKER","false").lower() in {"1","true","yes"},
+        free_tier_confirmed=os.getenv("REPOSKETCH_FREE_TIER_CONFIRMED","false").lower() in {"1","true","yes"},
     )

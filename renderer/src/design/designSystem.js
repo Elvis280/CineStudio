@@ -27,9 +27,9 @@ export const DESIGN_TOKENS = Object.freeze({
     dotGrid: '#d3cec2',
   },
   typography: {
-    headingFont: '"Nunito", "Poppins", "Segoe UI", system-ui, sans-serif',
-    bodyFont: '"Nunito", "Segoe UI", system-ui, sans-serif',
-    monoFont: '"JetBrains Mono", "Cascadia Code", "Consolas", monospace',
+    headingFont: "'Nunito', 'Poppins', 'Segoe UI', system-ui, sans-serif",
+    bodyFont: "'Nunito', 'Segoe UI', system-ui, sans-serif",
+    monoFont: "'JetBrains Mono', 'Cascadia Code', 'Consolas', monospace",
     sizes: {
       headline: 54,
       subhead: 28,

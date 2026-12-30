@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { renderSceneTemplate } from '../src/templates/SceneTemplateRegistry.js';
 import { buildCompositionHtml } from '../src/engine/CompositionBuilder.js';
 
-test('problem_solution rejects missing or literal placeholder labels', () => {
+test('invalid problem and flow templates fail instead of rendering placeholders', () => {
+  {
   const res = renderSceneTemplate({
     scene_id: 'ps1',
     template: 'problem_solution',
@@ -15,9 +16,8 @@ test('problem_solution rejects missing or literal placeholder labels', () => {
   });
   assert.equal(res.ok, false);
   assert.match(res.errors.join(' '), /non-placeholder/i);
-});
-
-test('user_flow rejects empty flow_steps instead of substituting HTTP lifecycle', () => {
+  }
+  {
   const res = renderSceneTemplate({
     scene_id: 'uf1',
     template: 'user_flow',
@@ -27,7 +27,9 @@ test('user_flow rejects empty flow_steps instead of substituting HTTP lifecycle'
   });
   assert.equal(res.ok, false);
   assert.match(res.errors.join(' '), /at least 2 project-specific/i);
+  }
 });
+
 
 test('user_flow renders project-specific steps, value examples, and beat transitions', () => {
   const res = renderSceneTemplate({
@@ -107,4 +109,33 @@ test('CompositionBuilder emits stickman gesture rotation tweens with svgOrigin p
   assert.match(html, /\/\/ Periodic teaching gesture:/);
   assert.doesNotMatch(html, /<div id="caption-bar"/);
   assert.match(html, /svgOrigin:/);
+});
+
+test('opening scene uses open canvas notes rather than bordered cards', () => {
+  const result=renderSceneTemplate({scene_id:'open_intro',template:'mascot_intro',title:'How a computation learns',summary:'A value moves through operations, then its gradient travels backwards.',duration_seconds:12,
+    visual_beats:[{title:'Forward pass',detail:'Values move toward the result'},{title:'Backward pass',detail:'Gradients return to inputs'}]});
+  assert.equal(result.ok,true);
+  assert.match(result.html,/rs-open-hero/);
+  assert.match(result.html,/rs-open-note/);
+  assert.doesNotMatch(result.html,/class="rs-card"/);
+  assert.match(result.script,/hero-line/);
+});
+
+
+test('placeholder vocabulary matches the backend contract', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const fixture = JSON.parse(await readFile(new URL('../../tests/fixtures/placeholder_labels.json', import.meta.url), 'utf8'));
+  for (const [kind, labels] of Object.entries(fixture)) {
+    for (const label of labels) {
+      const result = renderSceneTemplate({
+        scene_id: 'contract',
+        template: 'problem_solution',
+        title: 'Test',
+        duration_seconds: 12,
+        problem_text: label,
+        solution_text: 'Validate and process the request',
+      });
+      assert.equal(result.ok, kind === 'concrete', String(label));
+    }
+  }
 });

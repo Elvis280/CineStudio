@@ -6,7 +6,8 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+from backend.models.narration import NarrationLanguage, DEFAULT_ENGLISH_VOICE, resolve_voice
 
 
 def _utc_now() -> datetime:
@@ -67,20 +68,24 @@ class GenerationError(BaseModel):
     error_type: str
     message: str
     retryable: bool = False
+    hint: str | None = None
     occurred_at: datetime = Field(default_factory=_utc_now)
 
 
 class VideoGenerationRequest(BaseModel):
     repository_url: str
-    video_type: str = "overview"  # overview | component_deep_dive
+    video_type: str = "overview"  # historical metadata accepted only for reading
     commit_sha: str | None = None
-    component_id: str | None = None
-    parent_job_id: str | None = None
-    character_style: str = "stickman"  # stickman | detailed_mascot
-    voice: str = "en-AU-WilliamMultilingualNeural"
-    strict_quality: bool = False
+    character_style: str = "stickman"  # single procedural presenter
+    narration_language: NarrationLanguage = "english"
+    voice: str = DEFAULT_ENGLISH_VOICE
     force_refresh: bool = False
-    max_revision_passes: int = Field(default=1, ge=0, le=2)
+    review_diagram: bool = False
+
+    @model_validator(mode="after")
+    def voice_matches_language(self):
+        self.voice = resolve_voice(self.narration_language, self.voice if "voice" in self.model_fields_set else None)
+        return self
 
 
 class StageExecutionResult(BaseModel):
@@ -116,9 +121,12 @@ class VideoGenerationJob(BaseModel):
     component_name: str | None = None
     parent_job_id: str | None = None
     generation_fingerprint: str | None = None
+    credential_mode: str = "server"  # server | byok; no secrets persisted
     character_style: str = "stickman"
-    voice: str = "en-AU-WilliamMultilingualNeural"
+    narration_language: NarrationLanguage = "english"
+    voice: str = DEFAULT_ENGLISH_VOICE
     strict_quality: bool = False
+    diagram_preview_approved: bool = False
     status: JobStatus = JobStatus.QUEUED
     current_stage: StageName | None = None
     output_dir: str = ""
@@ -138,6 +146,8 @@ class VideoGenerationProgress(BaseModel):
     completed_stages: int
     total_stages: int
     percent_complete: float
+    diagram_url: str | None = None
+    diagram_preview_url: str | None = None
     stages: list[StageExecutionResult] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     error: GenerationError | None = None
@@ -156,6 +166,7 @@ class GenerationManifest(BaseModel):
     generation_fingerprint: str | None = None
     character_style: str
     voice: str
+    narration_language: NarrationLanguage = "english"
     status: JobStatus
     provider_used: str = ""
     model_used: str = ""

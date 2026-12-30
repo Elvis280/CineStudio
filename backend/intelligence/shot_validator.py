@@ -17,6 +17,19 @@ from typing import Any
 from backend.models.shots import ChapterShotPlan, ShotLayout, VisualShot
 
 
+# Keep the vocabulary in sync with renderer SceneTemplateRegistry.js.
+# Both runtimes exercise tests/fixtures/placeholder_labels.json.
+_PLACEHOLDER_RE = re.compile(
+    r"^\s*(?:problem|solution|tbd|todo|placeholder|lorem ipsum|step\s*\d+|title|content|example)\s*$",
+    re.I,
+)
+
+
+def is_placeholder_label(text: str | None) -> bool:
+    """Reject literal placeholders; callers own minimum length rules."""
+    return not text or not text.strip() or bool(_PLACEHOLDER_RE.fullmatch(text))
+
+
 # Imperative director prose that must NEVER appear as visible on-screen text
 _DIRECTOR_PROSE_RE = re.compile(
     r"^\s*(?:"
@@ -27,6 +40,10 @@ _DIRECTOR_PROSE_RE = re.compile(
     r"display\s+(?:a|an|the)\b|"
     r"contrast\s+[a-z]+\s+with\b|"
     r"zoom\s+in(?:to)?\s+(?:on|the)\b|"
+    r"point\s+(?:to|at)\b|"
+    r"side[- ]by[- ]side\s+|"
+    r"pan\s+(?:to|across|over)\b|"
+    r"cut\s+to\b|"
     r"fade\s+in\b|"
     r"reveal\s+(?:a|an|the)\b"
     r")",
@@ -81,7 +98,8 @@ class ShotValidationReport:
 def looks_like_director_instruction(text: str | None) -> bool:
     if not text:
         return False
-    return bool(_DIRECTOR_PROSE_RE.search(text))
+    normalized = re.sub(r"[\u2010-\u2015\u2212]", "-", text)
+    return bool(_DIRECTOR_PROSE_RE.search(normalized))
 
 
 def validate_shot(shot: VisualShot) -> list[ShotIssue]:
@@ -114,6 +132,15 @@ def validate_shot(shot: VisualShot) -> list[ShotIssue]:
                 message=f"Equation term looks like a director instruction: '{term}'.",
                 shot_id=sid,
             ))
+
+    for text in [shot.subtitle, *[n.label for n in shot.nodes], *[n.value_text for n in shot.nodes],
+                 *[n.secondary_text for n in shot.nodes], *[e.label for e in shot.edges],
+                 *[e.pulse_label for e in shot.animations], *[e.new_value for e in shot.animations],
+                 *[e.new_secondary_value for e in shot.animations]]:
+        if looks_like_director_instruction(text):
+            issues.append(ShotIssue("critical","director_instruction_leak","Director instruction in visual graph",sid))
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,79}", sid):
+        issues.append(ShotIssue("critical","unsafe_id","Unsafe shot identifier",sid))
 
     # 2. Directed graph topology preservation
     node_ids = {n.id for n in shot.nodes}

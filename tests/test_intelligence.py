@@ -11,12 +11,9 @@ import pytest
 
 from backend.config import Settings
 from backend.graph.builder import KnowledgeGraphBuilder
-from backend.intelligence.context_builder import ContextBuilder
 from backend.intelligence.provider import LLMOutputValidationError, LLMProviderError
 from backend.intelligence.providers.openai_compatible import OpenAICompatibleProvider
 from backend.intelligence.repository_classifier import classify_repository
-from backend.intelligence.source_retriever import SourceRetriever
-from backend.intelligence.storyboard_validator import validate_storyboard
 from backend.models.architecture import (
     ArchitectureArtifact,
     ArchitectureComponent,
@@ -25,7 +22,7 @@ from backend.models.architecture import (
     VersionVerificationStatus,
 )
 from backend.models.evidence import EvidenceKind, EvidenceRecord, EvidenceRegistry
-from backend.models.generation import GenerationMode, RepositoryCategory
+from backend.models.generation import RepositoryCategory
 from backend.models.repository import (
     EvidenceClassification,
     RepositoryFile,
@@ -170,29 +167,6 @@ def test_repository_classifier_treats_flask_as_library_not_deployed_app() -> Non
     assert classify_repository(ml).category == RepositoryCategory.MACHINE_LEARNING_PROJECT
 
 
-@pytest.mark.asyncio
-async def test_bounded_context_filters_examples_and_pins_source_retrieval(tmp_path: Path) -> None:
-    requested_refs: list[str | None] = []
-    app_b64 = base64.b64encode(b"class Flask:\n    pass\n").decode("ascii")
-
-    def gh_handler(request: httpx.Request) -> httpx.Response:
-        requested_refs.append(request.url.params.get("ref"))
-        return httpx.Response(200, json={"encoding": "base64", "content": app_b64, "size": 24})
-
-    settings = _settings(tmp_path, max_source_files_per_generation=1)
-    profile = _flask_like_profile()
-    kg = KnowledgeGraphBuilder(settings).build(profile, architecture=None)
-    retriever = SourceRetriever(settings, github_transport=httpx.MockTransport(gh_handler))
-    ctx = await ContextBuilder(settings, retriever).build(
-        profile, kg, None, mode=GenerationMode.OVERVIEW, fetch_source=True
-    )
-
-    core_names = {t["name"] for t in ctx.payload["core_technologies"]}
-    assert "Flask" in core_names
-    assert "Celery" not in core_names
-    assert len(ctx.source_files) == 1
-    assert all(ref == "sha-flask-1" for ref in requested_refs)
-    assert ctx.payload["architecture_available"] is False
 
 
 @pytest.mark.asyncio
@@ -256,165 +230,3 @@ async def test_openai_compatible_provider_retries_invalid_json_and_isolates_toke
             user_payload={},
             response_model=ChapterPlan,
         )
-
-
-def test_storyboard_validator_catches_bad_refs_triggers_and_executable_markup(tmp_path: Path) -> None:
-    profile = _flask_like_profile()
-    arch = ArchitectureArtifact(
-        artifact_id="arch:1",
-        identity=profile.identity,
-        requested_commit_sha=profile.commit_sha,
-        provider_name="gitdiagram_mcp",
-        provider_status=ArchitectureProviderStatus.AVAILABLE,
-        version_status=VersionVerificationStatus.UNKNOWN,
-        components=[
-            ArchitectureComponent(
-                id="comp:app",
-                name="App",
-                source_references=[SourceReference(path="src/flask/app.py", validated=True)],
-            )
-        ],
-    )
-    kg = KnowledgeGraphBuilder(_settings(tmp_path)).build(profile, arch)
-    registry = EvidenceRegistry(
-        identity=profile.identity,
-        commit_sha=profile.commit_sha,
-        records=[
-            EvidenceRecord(
-                evidence_id="ev:valid:1",
-                identity=profile.identity,
-                commit_sha=profile.commit_sha,
-                classification=EvidenceKind.DIRECTLY_OBSERVED_SOURCE,
-                provider_provenance="github_api",
-                summary="Valid evidence",
-            )
-        ],
-    )
-
-    bad_sb = VideoStoryboard(
-        storyboard_id="sb:bad",
-        identity=profile.identity,
-        commit_sha=profile.commit_sha,
-        mode="OVERVIEW",
-        repository_category="library_or_framework",
-        title="Bad",
-        summary="Bad",
-        provider_name="mock",
-        model_name="mock",
-        is_mock=True,
-        prompt_version="1.0.0",
-        chapters=[
-            VideoChapter(
-                chapter_id="ch_1",
-                order=1,
-                title="Test",
-                learning_objective="Test",
-                explanation_scope="Test",
-                scenes=[
-                    VideoScene(
-                        scene_id="s_1",
-                        chapter_id="ch_1",
-                        template=SceneTemplate.APP_SCREENSHOT,
-                        title="Bad Scene",
-                        narration=[
-                            NarrationSegment(
-                                segment_id="seg_1",
-                                text="Flask runs Flask once <script>alert(1)</script>.",
-                                evidence_ids=["ev:nonexistent"],
-                            )
-                        ],
-                        component_ids=["comp:missing"],
-                        visual_elements=[
-                            VisualElement(element_id="el_1", element_type="title", content="Title")
-                        ],
-                        animation_cues=[
-                            AnimationCue(
-                                cue_id="c_1",
-                                action=AnimationAction.HIGHLIGHT,
-                                target_id="el_missing",
-                                trigger_phrase="Flask",
-                                occurrence_index=5,
-                            ),
-                            AnimationCue(
-                                cue_id="c_2",
-                                action=AnimationAction.REVEAL,
-                                target_id="el_1",
-                                trigger_phrase="missing phrase",
-                                occurrence_index=0,
-                            ),
-                        ],
-                        asset_requests=[],
-                    )
-                ],
-            )
-        ],
-    )
-
-    report = validate_storyboard(bad_sb, registry, kg)
-    assert report.is_valid is False
-    codes = {i.code for i in report.issues}
-    assert "EXECUTABLE_CONTENT_DETECTED" in codes
-    assert "INVALID_NARRATION_EVIDENCE_ID" in codes
-    assert "INVALID_COMPONENT_ID" in codes
-    assert "INVALID_ANIMATION_TARGET" in codes
-    assert "INVALID_OCCURRENCE_INDEX" in codes
-    assert "TRIGGER_PHRASE_NOT_FOUND" in codes
-    assert "MISSING_SCREENSHOT_ASSET_REQUEST" in codes
-
-    # Valid screenshot scene explicitly marked UNRESOLVED passes
-    good_sb = VideoStoryboard(
-        storyboard_id="sb:good",
-        identity=profile.identity,
-        commit_sha=profile.commit_sha,
-        mode="OVERVIEW",
-        repository_category="web_application",
-        title="Good",
-        summary="Good",
-        provider_name="mock",
-        model_name="mock",
-        is_mock=True,
-        prompt_version="1.0.0",
-        chapters=[
-            VideoChapter(
-                chapter_id="ch_1",
-                order=1,
-                title="Preview",
-                learning_objective="Preview",
-                explanation_scope="Preview",
-                scenes=[
-                    VideoScene(
-                        scene_id="s_1",
-                        chapter_id="ch_1",
-                        template=SceneTemplate.APP_SCREENSHOT,
-                        title="Preview",
-                        narration=[
-                            NarrationSegment(
-                                segment_id="seg_1",
-                                text="Flask runs Flask here.",
-                                evidence_ids=["ev:valid:1"],
-                            )
-                        ],
-                        asset_requests=[
-                            AssetReference(
-                                asset_id="asset:shot",
-                                asset_type="screenshot",
-                                status=AssetStatus.UNRESOLVED,
-                                description="Pending capture",
-                            )
-                        ],
-                        animation_cues=[
-                            AnimationCue(
-                                cue_id="c_1",
-                                action=AnimationAction.REVEAL,
-                                target_id="asset:shot",
-                                trigger_phrase="Flask",
-                                occurrence_index=1,
-                            )
-                        ],
-                    )
-                ],
-            )
-        ],
-    )
-    good_report = validate_storyboard(good_sb, registry, kg)
-    assert good_report.is_valid is True

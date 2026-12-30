@@ -1,7 +1,9 @@
 # Environment and secrets
 .env
 .env.local
-.env.*.local
+.env.*
+!.env.example
+!.env.production.example
 
 # Python
 __pycache__/
@@ -25,6 +27,8 @@ data/*.db-shm
 data/*.db-wal
 data/*.sqlite
 data/*.sqlite3
+/data/gemini_tts_quota.lock
+/data/gemini_tts_quota.json
 data/audio_cache/
 data/source_cache/
 data/screenshots/
@@ -46,3 +50,9 @@ node_modules/
 .idea/
 .DS_Store
 Thumbs.db
+
+# TypeScript incremental build metadata
+*.tsbuildinfo
+
+# Active generation checkpoint metadata (not SQLite)
+data/*.checkpoints/

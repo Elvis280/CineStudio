@@ -72,6 +72,7 @@ class GraphNodeSpec(BaseModel):
     id: str = Field(..., min_length=1)
     label: str = Field(..., description="Short viewer-facing label (e.g., 'a', '*', 'L', 'Router').")
     node_kind: Literal["value", "op", "component", "state", "output", "input", "concept"] = "concept"
+    doodle: str | None = Field(default=None,max_length=48,description="Optional ID from the bundled SVG doodle library.")
     value_text: str | None = Field(default=None, description="Primary value badge, e.g. 'data: 2.0'.")
     secondary_text: str | None = Field(default=None, description="Secondary badge, e.g. 'grad: 0.0'.")
     # Normalized 0..1 coordinates inside the graph viewport (optional; auto-layered DAG if omitted)
@@ -117,6 +118,7 @@ class AnimationEvent(BaseModel):
     action: AnimationActionType
     target_id: str = Field(..., min_length=1)
     trigger_phrase: str | None = None
+    spoken_trigger_phrase: str | None = None
     offset_ratio: float = Field(default=0.0, ge=0.0, le=1.0)
     time_seconds: float | None = Field(default=None, ge=0.0)
     duration_seconds: float = Field(default=0.55, ge=0.1, le=5.0)
@@ -152,13 +154,14 @@ class VisualShot(BaseModel):
     title: str = Field(..., description="Short viewer-facing shot title (2-6 words).")
     subtitle: str | None = Field(default=None, description="Optional short provenance label (e.g. file path or commit).")
     educational_purpose: str = Field(..., description="Internal purpose (NOT rendered as on-screen text).")
-    provenance: Literal["verified_source", "documented_example", "illustrative_example"] = "illustrative_example"
+    provenance: Literal["verified_source", "documented_example", "illustrative_example", "static_approximation"] = "illustrative_example"
     layout: ShotLayout
     start_ratio: float = Field(default=0.0, ge=0.0, le=1.0)
     end_ratio: float = Field(default=1.0, ge=0.0, le=1.0)
     start_seconds: float | None = Field(default=None, ge=0.0)
     duration_seconds: float | None = Field(default=None, gt=0.0)
     trigger_phrase: str | None = None
+    spoken_trigger_phrase: str | None = None
     equation_terms: list[str] = Field(default_factory=list, description="For centered_equation: ordered terms revealed progressively.")
     nodes: list[GraphNodeSpec] = Field(default_factory=list)
     edges: list[GraphEdgeSpec] = Field(default_factory=list)

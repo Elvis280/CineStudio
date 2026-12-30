@@ -7,16 +7,11 @@ stylistic WARNINGS (such as gesture repetition or low visual-beat density).
 
 from __future__ import annotations
 
-import re
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
-
-
-_PLACEHOLDER_PATTERNS = re.compile(
-    r"^\s*(?:problem|solution|tbd|todo|placeholder|lorem ipsum|step\s*\d+|title|content|example)\s*$",
-    re.I,
-)
+from backend.models.shots import ChapterShotPlan
+from backend.intelligence.shot_validator import validate_shot_plan, looks_like_director_instruction, is_placeholder_label
 
 
 @dataclass
@@ -65,7 +60,21 @@ def _is_placeholder(text: str | None) -> bool:
     cleaned = text.strip()
     if len(cleaned) < 4:
         return True
-    return bool(_PLACEHOLDER_PATTERNS.match(cleaned))
+    return is_placeholder_label(cleaned)
+
+
+def strip_legacy_director_text(scene: dict[str, Any]) -> int:
+    """Remove old directive-only beats, never turn them into viewer copy.
+
+    The validator still fails direct unsanitized payloads. This only repairs
+    saved legacy scene beats before the production timeline is persisted.
+    """
+    beats=scene.get("visual_beats",[])
+    safe=[b for b in beats if not any(looks_like_director_instruction(b.get(k)) for k in ("title","detail"))]
+    removed=len(beats)-len(safe)
+    if removed:
+        scene["visual_beats"]=safe
+    return removed
 
 
 def validate_timeline_visuals(timeline_payload: dict[str, Any]) -> VisualValidationReport:
@@ -87,6 +96,29 @@ def validate_timeline_visuals(timeline_payload: dict[str, Any]) -> VisualValidat
         g = str(char.get("gesture") or char.get("action") or "").strip()
         if g:
             gestures.append(g)
+
+        # Structured shots bypass legacy scene templates; validate their actual objects.
+        raw_shots = sc.get("shots") or []
+        if raw_shots:
+            try:
+                plan = ChapterShotPlan.model_validate({"chapter_id": sid, "shots": raw_shots})
+                report = validate_shot_plan(plan)
+                for issue in report.issues:
+                    issues.append(VisualIssue(issue.severity, issue.category, issue.message, sid))
+                if abs(sum(float(s.duration_seconds or 0) for s in plan.shots)-dur)>0.005:
+                    issues.append(VisualIssue("critical","shot_duration","Shot durations do not cover scene",sid))
+            except ValueError:
+                issues.append(VisualIssue("critical","invalid_shot_schema","Malformed structured visual shot",sid))
+            continue
+
+        # Prevent imperative camera/director instructions leaking into legacy on-screen fields.
+        visible = [sc.get("title"),sc.get("problem_title"),sc.get("solution_title")]
+        for beat in beats:
+            visible.extend([beat.get("title"),beat.get("detail")])
+        for step in sc.get("flow_steps") or []:
+            visible.extend([step.get("label"),step.get("description")])
+        if any(looks_like_director_instruction(text) for text in visible):
+            issues.append(VisualIssue("critical","director_instruction_leak","Internal direction in viewer text",sid))
 
         # 1. Problem/Solution placeholder & emptiness checks
         if tpl == "problem_solution":

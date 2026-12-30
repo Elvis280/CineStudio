@@ -97,28 +97,30 @@ export function parseFlowchartGraph(sanitizedSource) {
       continue;
     }
 
-    // Edge line: A -->|label| B   or   A -- label --> B   or   A --> B
+    // Edge lines can declare quoted nodes inline as well as reference
+    // separate node declarations: A["Client"] -->|calls| B["Server"].
     const edgeMatch = line.match(
-      /^([A-Za-z0-9_:-]+)\s*(?:-->|==>|-.->|--)\s*(?:\|([^|]+)\|)?\s*([A-Za-z0-9_:-]+)(?:\s*;)?$/
+      /^([A-Za-z0-9_:-]+)(?:\s*[\[({]{1,2}\s*"([^"]*)"\s*[\])}]{1,2})?\s*(?:-->|==>|-.->|--)\s*(?:\|([^|]+)\|)?\s*([A-Za-z0-9_:-]+)(?:\s*[\[({]{1,2}\s*"([^"]*)"\s*[\])}]{1,2})?(?:\s*;)?$/
     );
     if (edgeMatch) {
-      const from = edgeMatch[1];
-      const label = (edgeMatch[2] || '').trim();
-      const to = edgeMatch[3];
-      edges.push({ from, to, label });
-      if (!nodes.has(from)) {
-        nodes.set(from, { id: from, label: from, subLabel: '', groupId: currentGroup?.id || null });
-      }
-      if (!nodes.has(to)) {
-        nodes.set(to, { id: to, label: to, subLabel: '', groupId: currentGroup?.id || null });
+      const [, from, fromLabel, edgeLabel, to, toLabel] = edgeMatch;
+      edges.push({ from, to, label: (edgeLabel || '').trim() });
+      for (const [id, rawLabel] of [[from,fromLabel],[to,toLabel]]) {
+        if (rawLabel !== undefined || !nodes.has(id)) {
+          const parts = (rawLabel || id).split(/<br\s*\/?>/i).map(s=>s.trim()).filter(Boolean);
+          nodes.set(id,{id,label:parts[0]||id,subLabel:parts.slice(1).join(' '),groupId:currentGroup?.id||nodes.get(id)?.groupId||null});
+        }
+        if (currentGroup && !currentGroup.nodeIds.includes(id)) currentGroup.nodeIds.push(id);
       }
       continue;
     }
 
     // Node declaration: node_id["Label<br/>[file.py]"] or node_id(Label)
-    const nodeMatch = line.match(
-      /^([A-Za-z0-9_:-]+)\s*(?:\[\s*"?([^"\]]+)"?\s*\]|\(\s*"?([^")]+)"?\s*\)|\{\s*"?([^"}]+)"?\s*\})/
-    );
+    // Quoted Mermaid labels can contain file-name brackets; double parentheses
+    // are the common GitDiagram actor/circle form, not part of the label.
+    const quotedNode = line.match(/^([A-Za-z0-9_:-]+)\s*[\[({]{1,2}\s*"([^"]*)"\s*[\])}]{1,2}/);
+    const plainNode = line.match(/^([A-Za-z0-9_:-]+)\s*(?:\[([^\]]+)\]|\(\(?([^()]+)\)\)?|\{([^}]+)\})/);
+    const nodeMatch = quotedNode || plainNode;
     if (nodeMatch) {
       const id = nodeMatch[1];
       const rawLabel = (nodeMatch[2] || nodeMatch[3] || nodeMatch[4] || id).trim();

@@ -250,6 +250,19 @@
       "aliases": [],
       "source": "simple-icons",
       "license": "CC0-1.0"
+    },
+    {
+      "id": "jupyter",
+      "name": "Jupyter Notebook",
+      "path": "assets/technology/jupyter.svg",
+      "hex": "#F37626",
+      "aliases": [
+        "jupyter",
+        "notebook",
+        "ipynb"
+      ],
+      "source": "simple-icons",
+      "license": "CC0-1.0"
     }
   ]
 }

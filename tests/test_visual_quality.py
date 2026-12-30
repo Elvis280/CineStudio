@@ -117,3 +117,24 @@ def test_visual_beat_model_validation():
     )
     assert vb.equation == "self.grad += out.grad"
     assert vb.character_gesture == "pointRight"
+
+
+def test_placeholder_contract():
+    import json
+    from pathlib import Path
+    from backend.intelligence.shot_validator import is_placeholder_label
+    from backend.intelligence.semantic_shots import valid_label
+    from backend.intelligence.visual_validator import _is_placeholder
+
+    fixture = json.loads((Path(__file__).parent / "fixtures" / "placeholder_labels.json").read_text(encoding="utf-8"))
+    for text in fixture["placeholder"]:
+        assert is_placeholder_label(text)
+        assert _is_placeholder(text)
+        assert not valid_label(text)
+    for text in fixture["concrete"]:
+        assert not is_placeholder_label(text)
+        assert not _is_placeholder(text)
+        assert valid_label(text)
+    # Graph symbols can be short; prose still requires a meaningful length.
+    assert valid_label("a")
+    assert _is_placeholder("a")

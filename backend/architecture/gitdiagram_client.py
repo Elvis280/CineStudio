@@ -90,6 +90,8 @@ class GitDiagramClient(ArchitectureProvider):
                         f"MCP retrieval failed ({mcp_err}); fell back to Markdown endpoint."
                     )
                     return artifact
+                except ArchitectureRateLimitError:
+                    raise
                 except ArchitectureProviderError as md_err:
                     raise ArchitectureProviderError(
                         f"GitDiagram MCP failed ({mcp_err}) and Markdown fallback failed ({md_err})."

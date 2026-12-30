@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import signal
 import subprocess
 import time
 from pathlib import Path
@@ -17,57 +19,42 @@ def build_composition_with_node(
     manifest_out_path: Path,
 ) -> dict:
     """Invoke renderer/src/engine/CompositionBuilder.js to build HTML with zero manual authoring."""
-    comp_dir.mkdir(parents=True, exist_ok=True)
-    # Copy local bundled assets into the composition dir to keep HyperFrames lint clean (zero ../)
-    shutil.copy2("renderer/vendor/gsap.min.js", comp_dir / "gsap.min.js")
-    for sub in ("doodles", "technology"):
-        dst = comp_dir / "assets" / sub
-        if dst.exists():
-            shutil.rmtree(dst)
-        shutil.copytree(Path("renderer/assets") / sub, dst)
-
-    js_driver = f"""
-import fs from 'node:fs';
-import path from 'node:path';
-import {{ DoodleRegistry }} from './renderer/src/assets/DoodleRegistry.js';
-import {{ TechnologyLogoRegistry }} from './renderer/src/assets/TechnologyLogoRegistry.js';
-import {{ buildCompositionHtml }} from './renderer/src/engine/CompositionBuilder.js';
-
-const payload = JSON.parse(fs.readFileSync({json.dumps(str(payload_path.resolve()))}, 'utf8'));
-const doodleManifest = JSON.parse(fs.readFileSync('renderer/assets/doodles/registry.json', 'utf8'));
-const techManifest = JSON.parse(fs.readFileSync('renderer/assets/technology/registry.json', 'utf8'));
-const css = fs.readFileSync('renderer/src/design/designTokens.css', 'utf8');
-
-const {{ html, manifest }} = buildCompositionHtml({{
-  compositionId: payload.composition_id,
-  title: payload.title,
-  brandLabel: payload.brand_label,
-  characterStyle: payload.character_style || 'stickman',
-  designTokensCss: css,
-  totalDurationSeconds: payload.total_duration_seconds,
-  audioSrc: payload.audio_src || null,
-  audioStartSeconds: payload.audio_start_seconds || 0,
-  audioDurationSeconds: payload.audio_duration_seconds || 0,
-  doodleRegistry: new DoodleRegistry(doodleManifest),
-  techRegistry: new TechnologyLogoRegistry(techManifest),
-  architectureArtifact: payload.architecture_artifact || null,
-  scenes: payload.scenes || [],
-}});
-
-fs.writeFileSync({json.dumps(str((comp_dir / "index.html").resolve()))}, html, 'utf8');
-fs.writeFileSync({json.dumps(str(manifest_out_path.resolve()))}, JSON.stringify(manifest, null, 2), 'utf8');
-console.log(JSON.stringify({{ ok: true, scenes: manifest.scene_count, duration: manifest.total_duration_seconds }}));
-"""
-    proc = subprocess.run(
-        ["node", "--input-type=module", "-e", js_driver],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=60,
+    driver=(Path(__file__).resolve().parents[2]/"renderer"/"src"/"cli"/"compose.mjs")
+    proc=subprocess.run(
+        ["node",str(driver),str(payload_path.resolve()),str(comp_dir.resolve()),str(manifest_out_path.resolve())],
+        capture_output=True,text=True,check=False,timeout=60,
     )
     if proc.returncode != 0:
         raise RuntimeError(f"CompositionBuilder failed (exit {proc.returncode}): {proc.stderr[-800:]}")
     return json.loads(manifest_out_path.read_text(encoding="utf-8"))
+
+
+def _stop_render_process(proc: subprocess.Popen) -> None:
+    if proc.poll() is not None:
+        return
+    if os.name == "nt":
+        # npx.cmd creates a descendant Node/browser process tree. Stopping only
+        # the wrapper leaves orphaned Chromium workers and ongoing renders.
+        subprocess.run(["taskkill.exe", "/PID", str(proc.pid), "/T", "/F"],
+                       capture_output=True, check=False, timeout=15)
+    if proc.poll() is None:
+        if os.name != "nt":
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        else:
+            proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        if os.name != "nt":
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        else:
+            proc.kill()
 
 
 def render_with_hyperframes(
@@ -82,35 +69,41 @@ def render_with_hyperframes(
     # Build composition relative to renderer/ if inside renderer/, else pass comp_dir directly as project root
     log_path = comp_dir / "render.log"
     t0 = time.monotonic()
+    installed = os.getenv("REPOSKETCH_HYPERFRAMES_BIN", "").strip()
+    if installed and not Path(installed).is_file():
+        raise RuntimeError("Configured HyperFrames binary is unavailable.")
+    launch = [installed] if installed else [
+        (shutil.which("npx.cmd") or shutil.which("npx") or "npx"), "--yes", "hyperframes@0.10.80"]
     cmd = [
-        "npx.cmd", "--yes", "hyperframes@0.10.80", "render",
+        *launch, "render",
         str(comp_dir.resolve()),
         "-c", "index.html",
         "-o", str(output_mp4.resolve()),
     ]
+    # Chromium GPU capture can terminate natively on Windows. Use a bounded
+    # software capture process there, retaining the default on other hosts.
+    if os.name == "nt" or os.getenv("REPOSKETCH_RENDER_SOFTWARE", "").lower() in {"1", "true", "yes"}:
+        cmd.extend(["--workers", "2", "--no-browser-gpu", "--quality", "looks"])
     # Write output to a log file (NOT subprocess.PIPE) to prevent OS pipe-buffer deadlocks on long renders!
     with open(log_path, "w", encoding="utf-8", errors="replace") as log_f:
         proc = subprocess.Popen(
             cmd,
             stdout=log_f,
             stderr=subprocess.STDOUT,
+            start_new_session=os.name != "nt",
         )
         try:
             while proc.poll() is None:
                 if is_cancelled and is_cancelled():
-                    proc.terminate()
-                    try:
-                        proc.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
+                    _stop_render_process(proc)
                     raise RuntimeError("Rendering cancelled by user.")
                 if time.monotonic() - t0 > timeout_seconds:
-                    proc.terminate()
+                    _stop_render_process(proc)
                     raise TimeoutError(f"HyperFrames render exceeded {timeout_seconds}s timeout.")
                 time.sleep(0.5)
         finally:
             if proc.poll() is None:
-                proc.kill()
+                _stop_render_process(proc)
     if proc.returncode != 0:
         tail = log_path.read_text(encoding="utf-8", errors="replace")[-1200:] if log_path.exists() else ""
         raise RuntimeError(f"HyperFrames render failed (exit {proc.returncode}): {tail}")

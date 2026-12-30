@@ -1,0 +1,29 @@
+services:
+  reposketch:
+    build:
+      context: .
+      args:
+        WITH_GEMINI_TTS: "${WITH_GEMINI_TTS:-true}"
+    image: reposketch:local
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 45s
+    shm_size: 1gb
+    ports:
+      - "127.0.0.1:${REPOSKETCH_PORT:-8010}:8010"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      LLM_PROVIDER: "${LLM_PROVIDER:-router}"
+      DATABASE_PATH: /app/data/reposketch.db
+      REPOSKETCH_SERVE_FRONTEND: "true"
+      REPOSKETCH_LOCAL_DOCKER: "true"
+      GEMINI_TTS_WHISPER_PYTHON: /opt/venv/bin/python
+      GEMINI_TTS_WHISPER_MODEL: /opt/whisper/base.pt
+    volumes:
+      - reposketch_data:/app/data
+      - reposketch_outputs:/app/outputs
+volumes:
+  reposketch_data:
+  reposketch_outputs:

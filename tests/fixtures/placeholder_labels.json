@@ -1,0 +1,25 @@
+{
+  "placeholder": [
+    null,
+    "",
+    "  ",
+    "Problem",
+    " SOLUTION ",
+    "TODO",
+    "tbd",
+    "placeholder",
+    "lorem ipsum",
+    "Step 1",
+    "step42",
+    "title",
+    "content",
+    "example"
+  ],
+  "concrete": [
+    "HTTP request",
+    "Step 1 validates input",
+    "Problem resolution",
+    "Example application",
+    "load_model"
+  ]
+}

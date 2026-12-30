@@ -94,27 +94,33 @@ class FakeCaptureBackend:
         )
 
 
-@pytest.mark.parametrize(
-    "bad_url",
-    [
-        "file:///etc/passwd",
-        "javascript:alert(1)",
-        "ftp://example.com/file",
-        "https://user:pass@example.com/",
-        "http://localhost:3000/",
-        "http://127.0.0.1/secret",
-        "http://10.0.0.5/internal",
-        "http://172.16.0.1/internal",
-        "http://192.168.1.1/router",
-        "http://169.254.169.254/latest/meta-data/",
-        "http://metadata.google.internal/computeMetadata/v1/",
-        "http://[::1]/",
-        "http://0.0.0.0/",
-    ],
-)
-def test_security_rejects_unsafe_and_private_urls(bad_url: str) -> None:
-    with pytest.raises(UnsafeURLError):
-        validate_public_url(bad_url, resolve_dns=False)
+UNSAFE_CAPTURE_URLS = ['file:///etc/passwd',
+ 'javascript:alert(1)',
+ 'ftp://example.com/file',
+ 'https://user:pass@example.com/',
+ 'http://localhost:3000/',
+ 'http://127.0.0.1/secret',
+ 'http://10.0.0.5/internal',
+ 'http://172.16.0.1/internal',
+ 'http://192.168.1.1/router',
+ 'http://169.254.169.254/latest/meta-data/',
+ 'http://metadata.google.internal/computeMetadata/v1/',
+ 'http://[::1]/',
+ 'http://0.0.0.0/']
+
+def _assert_capture_rejected(urls):
+    accepted=[]
+    for url in urls:
+        try: validate_public_url(url,resolve_dns=False)
+        except UnsafeURLError: continue
+        accepted.append(url)
+    assert not accepted, f"Unsafe screenshot targets accepted: {accepted}"
+
+def test_capture_rejects_unsafe_schemes_and_credentials():
+    _assert_capture_rejected(UNSAFE_CAPTURE_URLS[:4])
+
+def test_capture_rejects_private_loopback_and_metadata_addresses():
+    _assert_capture_rejected(UNSAFE_CAPTURE_URLS[4:])
 
 
 def test_dns_rebinding_blocks_private_resolution() -> None:

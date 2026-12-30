@@ -173,3 +173,16 @@ async def test_not_found_and_rate_limit_errors(tmp_path: Path) -> None:
     async with GitHubClient(settings, transport=httpx.MockTransport(upstream_error_handler)) as client:
         with pytest.raises(GitHubUpstreamError):
             await client.get_repository_metadata(identity)
+
+
+@pytest.mark.asyncio
+async def test_private_repository_stops_before_commit_or_source_request(tmp_path):
+    from backend.ingestion.github_client import GitHubPrivateRepositoryError
+    requests=[]
+    def handler(request):
+        requests.append(request.url.path)
+        return httpx.Response(200,json={"private":True,"default_branch":"main"})
+    async with GitHubClient(_make_settings(tmp_path),transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(GitHubPrivateRepositoryError):
+            await client.get_repository_metadata(parse_github_url("https://github.com/example/private"))
+    assert requests==["/repos/example/private"]

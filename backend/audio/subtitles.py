@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from backend.audio.pronunciation import PronunciationNormalizer
 from backend.models.audio import SubtitleSegment, WordTiming
 
-_NORM_RE = re.compile(r"[a-z0-9]+")
 
 
 def _norm_tok(token: str) -> str:
-    return "".join(_NORM_RE.findall((token or "").lower()))
+    return "".join(c for c in (token or "").casefold() if unicodedata.category(c)[0] in {"L","M","N"})
 
 
 def project_timings_to_original_text(
@@ -190,3 +190,35 @@ def format_vtt(segments: list[SubtitleSegment]) -> str:
 def format_json_captions(segments: list[SubtitleSegment]) -> list[dict]:
     """Serialize subtitle segments for direct renderer consumption."""
     return [seg.model_dump() for seg in segments]
+
+
+def build_english_display_subtitles(spoken_timings, segments, *, pronunciation=None, offset_seconds=0.0):
+    """Use the measured localized paragraph boundaries to place English
+    captions. English words within a translated paragraph are estimated, not
+    claimed to be phoneme- or word-aligned to Hindi speech.
+    """
+    from backend.models.audio import WordTiming, TimingProvenance
+    if not spoken_timings:return []
+    speech=" ".join(s.spoken_text or s.text for s in segments)
+    projected=project_timings_to_original_text(spoken_timings,speech,pronunciation=pronunciation)
+    if not projected:return []
+    # Each localized paragraph consumes its projected spoken words; the last
+    # paragraph is bounded by the real final measured word.
+    translated=[]
+    cursor=0
+    for i,seg in enumerate(segments):
+        words=seg.text.split()
+        count=len((seg.spoken_text or seg.text).split())
+        if not words:continue
+        lo=min(cursor,len(projected)-1)
+        hi=len(projected)-1 if i==len(segments)-1 else min(len(projected)-1,lo+max(1,count)-1)
+        a=projected[lo].start_seconds;b=projected[hi].end_seconds
+        if b<=a:b=a+.02
+        total=sum(max(1,len(w)) for w in words)
+        pos=a
+        for j,w in enumerate(words):
+            end=b if j==len(words)-1 else pos+(b-a)*max(1,len(w))/total
+            translated.append(WordTiming(word=w,start_seconds=pos,end_seconds=end,duration_seconds=max(0,end-pos),provenance=TimingProvenance.ESTIMATED_FALLBACK))
+            pos=end
+        cursor=hi+1
+    return build_subtitle_segments(translated,offset_seconds=offset_seconds)

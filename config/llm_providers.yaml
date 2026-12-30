@@ -1,9 +1,24 @@
-# RepoSketch Multi-Provider LLM Routing Configuration
+# RepoSketch Multi-Provider Free-Tier LLM Routing Configuration
 # API keys are NEVER stored here — only environment variable names.
+#
+# NOTE: All quota and budget numbers below are configurable initial engineering
+# targets, NOT guaranteed provider free-tier limits. Adjust when providers change limits.
+
+free_only_mode: true
+
+# Explicit allowlist enforced when free_only_mode is true.
+# Models/providers NOT listed here will NEVER be called automatically.
+free_tier_allowlist:
+  groq:
+    - openai/gpt-oss-20b
+  gemini:
+    - gemini-2.5-flash
+    - gemini-3.5-flash-lite
 
 providers:
   groq:
     enabled: true
+    is_free_tier: true
     adapter: groq
     base_url: https://api.groq.com/openai/v1
     api_key_env: GROQ_API_KEY
@@ -11,8 +26,9 @@ providers:
     timeout_seconds: 60
     max_retries: 2
     max_requests_per_minute: 30
+    max_requests_per_day: 1000
     max_tokens_per_minute: 8000
-    max_tokens_per_generation: 20000
+    max_tokens_per_day: 200000
     capabilities:
       json_object_mode: true
       json_schema_mode: true
@@ -25,16 +41,18 @@ providers:
 
   gemini:
     enabled: true
+    is_free_tier: true
     adapter: gemini
     base_url: https://generativelanguage.googleapis.com/v1beta/openai
     api_key_env: GEMINI_API_KEY
     model_env: GEMINI_MODEL
-    model: gemini-2.5-flash
+    model: gemini-3.5-flash-lite
     timeout_seconds: 60
     max_retries: 2
     max_requests_per_minute: 15
+    max_requests_per_day: 500
     max_tokens_per_minute: 250000
-    max_tokens_per_generation: 40000
+    max_tokens_per_day: 1000000
     capabilities:
       json_object_mode: true
       json_schema_mode: true
@@ -45,43 +63,21 @@ providers:
       reports_token_usage: true
       reasoning_included_in_total: true
 
-  local_openai:
-    enabled: false
-    adapter: openai_compatible
-    base_url: http://localhost:11434/v1
-    api_key_env: LLM_API_KEY
-    model_env: LLM_MODEL
-    model: ""
-    timeout_seconds: 120
-    max_retries: 2
-    max_requests_per_minute: 60
-    max_tokens_per_minute: 100000
-    max_tokens_per_generation: 50000
-    capabilities:
-      json_object_mode: true
-      json_schema_mode: false
-      strict_schema_support: false
-      max_context_tokens: 16384
-      max_completion_tokens: 4096
-      supports_reasoning_effort: false
-      reports_token_usage: true
-      reasoning_included_in_total: true
-
 routing:
   chapter_planning:
     primary: groq
-    fallbacks:
-      - gemini
+    fallbacks: [gemini]
   scriptwriting:
     primary: gemini
-    fallbacks:
-      - groq
+    fallbacks: [groq]
   visual_direction:
     primary: groq
-    fallbacks:
-      - gemini
+    fallbacks: [gemini]
 
+# Initial per-video engineering budgets (configurable; NOT guaranteed provider quotas)
 budgets:
-  max_total_tokens_per_generation: 60000
-  max_llm_calls_per_generation: 25
-  max_generation_seconds: 180
+  max_llm_calls_per_generation: null  # No aggregate per-video request cap.
+  max_total_tokens_per_generation: 100000  # Local safety ceiling; provider minute/day quotas still apply.
+  # Hinglish is an extra stage after English visuals are finalized, not another full generation.
+  max_localization_llm_calls: 0
+  max_localization_tokens: 20000

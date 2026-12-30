@@ -3,13 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "npx --yes hyperframes@0.10.80 preview",
-    "check": "npx --yes hyperframes@0.10.80 check",
-    "render": "npx --yes hyperframes@0.10.80 render",
-    "share": "npx --yes hyperframes@0.10.80 share"
+    "demo": "node src/cli/compose.mjs --demo",
+    "dev": "npm run demo && npx --yes hyperframes@0.10.80 preview ../outputs/renderer-demo/composition",
+    "check": "npm run demo && npx --yes hyperframes@0.10.80 check ../outputs/renderer-demo/composition",
+    "render": "npm run demo && npx --yes hyperframes@0.10.80 render ../outputs/renderer-demo/composition -c index.html -o ../outputs/renderer-demo/demo.mp4",
+    "share": "npm run demo && npx --yes hyperframes@0.10.80 share ../outputs/renderer-demo/composition"
   },
   "dependencies": {
-    "roughjs": "^4.6.6",
     "simple-icons": "^16.42.0"
   }
 }

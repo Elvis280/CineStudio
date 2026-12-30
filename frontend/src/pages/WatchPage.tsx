@@ -1,16 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, Copy, Download, ExternalLink, Search, Check, Film, Play } from 'lucide-react';
-import { api, ArchitectureComponent, JobDetails, VideoJobSummary } from '../api/client';
+import { Link, useParams } from 'react-router-dom';
+import { Copy, Download, ExternalLink, Search, Check } from 'lucide-react';
+import { api, ArchitectureComponent, JobDetails } from '../api/client';
+import { ArchitectureMap } from '../components/ArchitectureMap';
 import { formatDuration } from '../utils/validation';
 
 export function WatchPage() {
   const { jobId = '' } = useParams();
-  const navigate = useNavigate();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [details, setDetails] = useState<JobDetails | null>(null);
-  const [relatedJobs, setRelatedJobs] = useState<VideoJobSummary[]>([]);
-  const [startingDive, setStartingDive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [playbackRate, setPlaybackRate] = useState(1);
@@ -18,51 +16,30 @@ export function WatchPage() {
   const [selectedComp, setSelectedComp] = useState<ArchitectureComponent | null>(null);
   const [transcriptQuery, setTranscriptQuery] = useState('');
   const [copied, setCopied] = useState(false);
+  const [retry,setRetry]=useState(0);
+  const [playerError,setPlayerError]=useState<string|null>(null);
 
   useEffect(() => {
-    api.getDetails(jobId)
+    const controller = new AbortController();
+    setError(null); setDetails(null); setSelectedComp(null); setCurrentTime(0);
+    setPlayerError(null);
+    api.getDetails(jobId, controller.signal)
       .then((d) => {
+        if (controller.signal.aborted) return;
+        if (!d?.job || d.job.job_id !== jobId || !Array.isArray(d.chapters) || !d.quality || !d.evidence) throw new Error('The backend returned incomplete video details.');
         setDetails(d);
-        if (d.architecture?.components?.length) {
-          setSelectedComp(d.architecture.components[0]);
-        }
-        api.listRepoVideos(d.job.owner, d.job.repo)
-          .then((rv) => setRelatedJobs([...rv.overviews, ...rv.deep_dives]))
-          .catch(() => {});
+        setSelectedComp(null);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load video details.'));
-  }, [jobId]);
-
-  async function startComponentDeepDive(comp: ArchitectureComponent) {
-    if (!details || startingDive) return;
-    setStartingDive(true);
-    try {
-      const created = await api.createJob({
-        repository_url: details.job.repository_url,
-        video_type: 'component_deep_dive',
-        commit_sha: details.job.commit_sha || undefined,
-        component_id: comp.id,
-        parent_job_id: details.job.job_id,
-        character_style: details.job.character_style,
-        voice: details.job.voice,
-      });
-      if (created.status === 'completed' || created.status === 'completed_with_warnings') {
-        navigate(`/videos/${created.job_id}`);
-      } else {
-        navigate(`/jobs/${created.job_id}`);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to start component deep dive.');
-      setStartingDive(false);
-    }
-  }
+      .catch((err) => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Unable to load video details.'); });
+    return () => controller.abort();
+  }, [jobId,retry]);
 
   function seekTo(sec: number) {
     const el = videoRef.current;
     if (!el) return;
     el.currentTime = Math.max(0, sec);
-    el.play().catch(() => {
-      // autoplay might be paused by user preference
+    el.play().catch((err) => {
+      if (!(err instanceof DOMException) || err.name !== 'NotAllowedError') setPlayerError('Playback could not start. Retry the player.');
     });
   }
 
@@ -76,7 +53,7 @@ export function WatchPage() {
     const text = details.chapters
       .map((c) => `## ${c.title}\n${c.narration.join('\n\n')}`)
       .join('\n\n');
-    await navigator.clipboard.writeText(text);
+    try { await navigator.clipboard.writeText(text); } catch { setPlayerError("Clipboard access was denied. Select and copy the transcript manually."); return; }
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
   }
@@ -85,7 +62,7 @@ export function WatchPage() {
     return (
       <div className="container">
         <div className="alert alert-error">{error}</div>
-        <Link to="/library" className="btn">Back to library</Link>
+        <button className="btn" onClick={()=>setRetry(v=>v+1)}>Retry</button> <Link to="/library" className="btn">Back to library</Link>
       </div>
     );
   }
@@ -93,15 +70,16 @@ export function WatchPage() {
     return <div className="container"><div className="card-soft">Loading video…</div></div>;
   }
 
-  const { job, chapters, architecture, evidence, quality } = details;
+  const { job, chapters, architecture, evidence } = details;
   const activeChapter = [...chapters].reverse().find((c) => currentTime >= c.start_seconds) || chapters[0];
   const ghRepoUrl = `https://github.com/${job.owner}/${job.repo}`;
   const commitSha = job.commit_sha || evidence.commit_sha || '';
-  const issues = quality.after_revision?.issues || [];
   const qLower = transcriptQuery.trim().toLowerCase();
 
   return (
     <div className="container">
+      {playerError && <div role="alert" className="alert alert-error">{playerError} <button className="btn" onClick={()=>{setPlayerError(null);videoRef.current?.load()}}>Retry playback</button></div>}
+
       <div style={{ marginBottom: 18, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
@@ -144,6 +122,12 @@ export function WatchPage() {
           <div className="video-shell">
             {details.has_video ? (
               <video
+                onError={(event)=> {
+                  const code=event.currentTarget.error?.code;
+                  setPlayerError(code===2 ? 'Video download stalled. Check the local backend and retry.'
+                    : code===3 ? 'The video could not be decoded. Try downloading the MP4 or regenerating it.'
+                    : 'Video could not be played. Check if the MP4 still exists and retry.');
+                }}
                 ref={videoRef}
                 controls
                 preload="metadata"
@@ -155,20 +139,11 @@ export function WatchPage() {
                 )}
               </video>
             ) : (
-              <div style={{ padding: 64, textAlign: 'center', color: '#fff' }}>Video file not available yet.</div>
+              <div style={{ padding: 64, textAlign: 'center', color: '#fff' }}>Video file is not available. <Link to={`/jobs/${jobId}`}>Check job progress</Link>.</div>
             )}
           </div>
 
-          {issues.length > 0 && (
-            <div className="alert alert-warn" style={{ marginTop: 16 }}>
-              <strong><AlertTriangle size={14} style={{ verticalAlign: 'middle' }} /> Automated quality notes</strong> (not independent expert review):
-              <ul style={{ margin: '6px 0 0', paddingLeft: 20 }}>
-                {issues.map((it, idx) => (
-                  <li key={idx}><strong>{it.category}:</strong> {it.message}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+
 
           <div className="card" style={{ marginTop: 20 }}>
             <div className="tabs" role="tablist">
@@ -223,89 +198,20 @@ export function WatchPage() {
             )}
 
             {tab === 'architecture' && (
-              <div>
-                {!architecture ? (
-                  <p style={{ color: 'var(--rs-ink-soft)' }}>No architecture artifact persisted for this job.</p>
-                ) : (
-                  <div>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-                      <span className="badge badge-teal">Provider: {architecture.provider_name || 'gitdiagram'}</span>
-                      <span className="badge badge-amber">Commit version status: {architecture.version_status || 'unknown'}</span>
-                      <span className="badge badge-success">On-demand deep dives enabled</span>
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 10, marginBottom: 14 }}>
-                      {(architecture.components || []).map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={() => setSelectedComp(c)}
-                          className={`chapter-btn ${selectedComp?.id === c.id ? 'active' : ''}`}
-                          style={{ marginBottom: 0, flexDirection: 'column', gap: 2 }}
-                        >
-                          <strong style={{ fontSize: '0.9rem' }}>{c.name}</strong>
-                          <span style={{ fontSize: '0.76rem', color: 'var(--rs-ink-soft)' }}>{c.group || 'Component'}</span>
-                        </button>
-                      ))}
-                    </div>
-                    {selectedComp && (() => {
-                      const existing = relatedJobs.find(
-                        (rj) => rj.video_type === 'component_deep_dive' && rj.component_id === selectedComp.id
-                      );
-                      const isExistingDone = existing && (existing.status === 'completed' || existing.status === 'completed_with_warnings');
-                      return (
-                        <div className="card-soft">
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: 8 }}>
-                            <div>
-                              <h3 style={{ margin: '0 0 4px' }}>{selectedComp.name}</h3>
-                              <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--rs-ink-soft)' }}>
-                                ID: <span className="mono">{selectedComp.id}</span> · Group: {selectedComp.group || '—'}
-                              </p>
-                            </div>
-                            <div style={{ display: 'flex', gap: 8 }}>
-                              {isExistingDone && existing && (
-                                <Link to={`/videos/${existing.job_id}`} className="btn btn-sm btn-primary">
-                                  <Play size={14} /> Open deep dive
-                                </Link>
-                              )}
-                              {!isExistingDone && existing && (
-                                <Link to={`/jobs/${existing.job_id}`} className="btn btn-sm">
-                                  Status: {existing.status}
-                                </Link>
-                              )}
-                              {!existing && (
-                                <button
-                                  type="button"
-                                  className="btn btn-sm btn-primary"
-                                  disabled={startingDive}
-                                  onClick={() => startComponentDeepDive(selectedComp)}
-                                >
-                                  <Film size={14} /> {startingDive ? 'Starting…' : 'Generate deep dive'}
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                          {selectedComp.source_references?.length ? (
-                            <ul style={{ margin: 0, paddingLeft: 18 }}>
-                              {selectedComp.source_references.map((sr, i) => (
-                                <li key={i} className="mono" style={{ fontSize: '0.84rem' }}>
-                                  {commitSha ? (
-                                    <a href={`${ghRepoUrl}/blob/${commitSha}/${sr.path}`} target="_blank" rel="noreferrer">
-                                      {sr.path}
-                                    </a>
-                                  ) : sr.path}{' '}
-                                  ({sr.validated ? 'validated' : 'unverified'})
-                                </li>
-                              ))}
-                            </ul>
-                          ) : (
-                            <span style={{ fontSize: '0.85rem', color: 'var(--rs-ink-soft)' }}>No source references attached.</span>
-                          )}
-                        </div>
-                      );
-                    })()}
-                  </div>
-                )}
-              </div>
+              architecture?.components?.length ? (
+                <ArchitectureMap
+                  components={architecture.components}
+                  connections={architecture.connections || []}
+                  providerName={architecture.provider_name}
+                  versionStatus={architecture.version_status}
+                  ghRepoUrl={ghRepoUrl}
+                  commitSha={commitSha}
+                  selectedId={selectedComp?.id || null}
+                  onSelect={setSelectedComp}
+                />
+              ) : (
+                <p style={{ color: 'var(--rs-ink-soft)' }}>No architecture diagram is stored for this job.</p>
+              )
             )}
 
             {tab === 'evidence' && (

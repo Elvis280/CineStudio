@@ -1,324 +1,97 @@
-"""Idempotent SQLite persistence layer with non-destructive migrations."""
+"""Minimal persistent storage + session memory for RepoSketch.
+
+SQLite (`data/reposketch.db`) persists ONLY finished generated videos:
+- job_id, repository_url, owner, repo, commit_sha, title, status
+- video_path, video_duration_seconds, video_size_bytes, created_at, updated_at, job_json
+
+Active jobs and stages use atomic JSON checkpoint files for crash recovery.
+Repository analysis and response caches are bounded session memory; provider
+quota accounting is separate from disposable application caches.
+"""
 
 from __future__ import annotations
 
 import json
+import logging
+import re
+import shutil
 import sqlite3
+import threading
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator
 
 from backend.models.architecture import ArchitectureArtifact
-from backend.models.audio import AudioArtifact
-from backend.models.generation import GenerationMode, GenerationRecord, GenerationStatus, GenerationSummary
-from backend.models.timeline import VideoTimeline
-from backend.models.knowledge_graph import (
-    AnalysisCoverage,
-    EdgeType,
-    GraphEdge,
-    GraphEvidence,
-    GraphEvidenceClassification,
-    GraphNode,
-    KnowledgeGraph,
-    NodeType,
-)
-from backend.models.repository import (
-    EvidenceClassification,
-    RepositoryIdentity,
-    RepositoryProfile,
-    Technology,
-    TechnologyContext,
-)
+from backend.models.knowledge_graph import KnowledgeGraph
+from backend.models.repository import RepositoryProfile, Technology, TechnologyContext
+
+logger = logging.getLogger(__name__)
+_MAX_PENDING = 64
+_MAX_REPOS = 24
+_MAX_VERSIONS = 3
+_MAX_SEMANTIC = 512
+_MAX_SCREENSHOTS = 64
+
+
+def _cap(mapping, maximum):
+    while len(mapping) > maximum:
+        mapping.pop(next(iter(mapping)))
+
+
+_FINISHED_STATUSES = {"completed", "completed_with_warnings"}
 
 _SCHEMA_SQL = """
-CREATE TABLE IF NOT EXISTS repositories (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS generated_videos (
+    job_id TEXT PRIMARY KEY,
+    repository_url TEXT NOT NULL,
     owner TEXT NOT NULL,
     repo TEXT NOT NULL,
     owner_lower TEXT NOT NULL,
     repo_lower TEXT NOT NULL,
-    canonical_url TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    UNIQUE(owner_lower, repo_lower)
-);
-
-CREATE TABLE IF NOT EXISTS repository_versions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    repository_id INTEGER NOT NULL,
-    commit_sha TEXT NOT NULL,
+    commit_sha TEXT,
+    title TEXT,
     status TEXT NOT NULL,
-    description TEXT,
-    default_branch TEXT NOT NULL,
-    profile_json TEXT NOT NULL,
-    tree_truncated INTEGER NOT NULL DEFAULT 0,
-    total_files_discovered INTEGER NOT NULL DEFAULT 0,
-    files_downloaded INTEGER NOT NULL DEFAULT 0,
-    bytes_downloaded INTEGER NOT NULL DEFAULT 0,
-    indexed_at TEXT NOT NULL,
-    FOREIGN KEY(repository_id) REFERENCES repositories(id) ON DELETE CASCADE,
-    UNIQUE(repository_id, commit_sha)
-);
-
-CREATE TABLE IF NOT EXISTS repository_files (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    version_id INTEGER NOT NULL,
-    path TEXT NOT NULL,
-    size INTEGER,
-    sha TEXT,
-    entry_type TEXT NOT NULL,
-    extension TEXT NOT NULL,
-    included INTEGER NOT NULL,
-    exclusion_reason TEXT,
-    is_manifest INTEGER NOT NULL,
-    is_config INTEGER NOT NULL,
-    is_readme INTEGER NOT NULL,
-    is_entrypoint INTEGER NOT NULL,
-    content_downloaded INTEGER NOT NULL,
-    FOREIGN KEY(version_id) REFERENCES repository_versions(id) ON DELETE CASCADE,
-    UNIQUE(version_id, path)
-);
-
-CREATE TABLE IF NOT EXISTS technologies (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    version_id INTEGER NOT NULL,
-    name TEXT NOT NULL,
-    category TEXT NOT NULL,
-    version TEXT,
-    source_file TEXT NOT NULL,
-    evidence TEXT NOT NULL,
-    confidence REAL NOT NULL,
-    evidence_classification TEXT NOT NULL,
-    context TEXT NOT NULL DEFAULT 'core_runtime',
-    FOREIGN KEY(version_id) REFERENCES repository_versions(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS architecture_artifacts (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    artifact_id TEXT NOT NULL UNIQUE,
-    repository_id INTEGER NOT NULL,
-    requested_commit_sha TEXT NOT NULL,
-    provider_name TEXT NOT NULL,
-    provider_status TEXT NOT NULL,
-    provider_commit_sha TEXT,
-    version_status TEXT NOT NULL,
-    is_active INTEGER NOT NULL DEFAULT 1,
-    artifact_json TEXT NOT NULL,
-    retrieved_at TEXT NOT NULL,
-    FOREIGN KEY(repository_id) REFERENCES repositories(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS knowledge_graphs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    graph_id TEXT NOT NULL UNIQUE,
-    repository_id INTEGER NOT NULL,
-    commit_sha TEXT NOT NULL,
-    architecture_artifact_id TEXT,
-    coverage_json TEXT NOT NULL,
-    limitations_json TEXT NOT NULL,
-    generated_at TEXT NOT NULL,
-    FOREIGN KEY(repository_id) REFERENCES repositories(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS graph_nodes (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    graph_db_id INTEGER NOT NULL,
-    node_id TEXT NOT NULL,
-    node_type TEXT NOT NULL,
-    label TEXT NOT NULL,
-    properties_json TEXT NOT NULL,
-    evidence_classification TEXT NOT NULL,
-    evidence_json TEXT NOT NULL,
-    FOREIGN KEY(graph_db_id) REFERENCES knowledge_graphs(id) ON DELETE CASCADE,
-    UNIQUE(graph_db_id, node_id)
-);
-
-CREATE TABLE IF NOT EXISTS graph_edges (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    graph_db_id INTEGER NOT NULL,
-    edge_id TEXT NOT NULL,
-    source_id TEXT NOT NULL,
-    target_id TEXT NOT NULL,
-    edge_type TEXT NOT NULL,
-    label TEXT,
-    properties_json TEXT NOT NULL,
-    evidence_classification TEXT NOT NULL,
-    evidence_json TEXT NOT NULL,
-    FOREIGN KEY(graph_db_id) REFERENCES knowledge_graphs(id) ON DELETE CASCADE,
-    UNIQUE(graph_db_id, edge_id)
-);
-
-CREATE INDEX IF NOT EXISTS idx_repo_versions_repo_indexed
-    ON repository_versions(repository_id, indexed_at DESC);
-
-CREATE INDEX IF NOT EXISTS idx_repo_files_version
-    ON repository_files(version_id);
-
-CREATE INDEX IF NOT EXISTS idx_technologies_version
-    ON technologies(version_id);
-
-CREATE INDEX IF NOT EXISTS idx_arch_repo_commit
-    ON architecture_artifacts(repository_id, requested_commit_sha, is_active, retrieved_at DESC);
-
-CREATE INDEX IF NOT EXISTS idx_kg_repo_commit
-    ON knowledge_graphs(repository_id, commit_sha, generated_at DESC);
-
-CREATE INDEX IF NOT EXISTS idx_graph_nodes_graph
-    ON graph_nodes(graph_db_id);
-
-CREATE INDEX IF NOT EXISTS idx_graph_edges_graph
-    ON graph_edges(graph_db_id);
-
-CREATE TABLE IF NOT EXISTS storyboard_generations (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    storyboard_id TEXT NOT NULL UNIQUE,
-    repository_id INTEGER NOT NULL,
-    commit_sha TEXT NOT NULL,
-    mode TEXT NOT NULL,
-    selected_component_id TEXT,
-    status TEXT NOT NULL,
-    provider_name TEXT NOT NULL,
-    model_name TEXT NOT NULL,
-    is_mock INTEGER NOT NULL DEFAULT 0,
-    prompt_version TEXT NOT NULL,
-    context_fingerprint TEXT NOT NULL,
-    architecture_artifact_id TEXT,
-    architecture_fingerprint TEXT,
-    record_json TEXT NOT NULL,
-    chapter_count INTEGER NOT NULL DEFAULT 0,
-    scene_count INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL,
-    FOREIGN KEY(repository_id) REFERENCES repositories(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_storyboard_repo_created
-    ON storyboard_generations(repository_id, created_at DESC);
-
-CREATE TABLE IF NOT EXISTS llm_usage_records (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    generation_id TEXT NOT NULL,
-    chapter_id TEXT,
-    task_type TEXT NOT NULL,
-    provider TEXT NOT NULL,
-    model TEXT NOT NULL,
-    input_tokens INTEGER NOT NULL DEFAULT 0,
-    output_tokens INTEGER NOT NULL DEFAULT 0,
-    reasoning_tokens INTEGER,
-    total_tokens INTEGER NOT NULL DEFAULT 0,
-    usage_source TEXT NOT NULL,
-    latency_ms REAL NOT NULL DEFAULT 0.0,
-    retry_count INTEGER NOT NULL DEFAULT 0,
-    status TEXT NOT NULL,
-    error_category TEXT,
-    error_message TEXT,
-    created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS generation_checkpoints (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    checkpoint_key TEXT NOT NULL UNIQUE,
-    generation_id TEXT NOT NULL,
-    stage TEXT NOT NULL,
-    chapter_id TEXT,
-    scene_id TEXT,
-    context_fingerprint TEXT NOT NULL,
-    prompt_version TEXT NOT NULL,
-    provider_name TEXT NOT NULL,
-    model_name TEXT NOT NULL,
-    payload_json TEXT NOT NULL,
-    created_at TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_llm_usage_gen
-    ON llm_usage_records(generation_id);
-
-CREATE INDEX IF NOT EXISTS idx_checkpoints_lookup
-    ON generation_checkpoints(generation_id, stage, chapter_id, scene_id);
-
-CREATE TABLE IF NOT EXISTS audio_artifacts (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    artifact_id TEXT NOT NULL UNIQUE,
-    cache_key TEXT NOT NULL,
-    storyboard_id TEXT NOT NULL,
-    scene_id TEXT NOT NULL,
-    chapter_id TEXT,
-    status TEXT NOT NULL,
-    provider TEXT NOT NULL,
-    voice TEXT NOT NULL,
-    audio_path TEXT,
-    measured_duration_seconds REAL,
-    timing_provenance TEXT NOT NULL,
-    artifact_json TEXT NOT NULL,
-    created_at TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_audio_storyboard
-    ON audio_artifacts(storyboard_id, scene_id);
-
-CREATE INDEX IF NOT EXISTS idx_audio_cache_key
-    ON audio_artifacts(cache_key, status);
-
-CREATE TABLE IF NOT EXISTS video_timelines (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    storyboard_id TEXT NOT NULL UNIQUE,
-    status TEXT NOT NULL,
-    total_duration_seconds REAL NOT NULL DEFAULT 0.0,
-    timeline_json TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS screenshot_artifacts (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    artifact_id TEXT NOT NULL UNIQUE,
-    cache_key TEXT NOT NULL,
-    owner_lower TEXT NOT NULL,
-    repo_lower TEXT NOT NULL,
-    commit_sha TEXT NOT NULL,
-    original_url TEXT NOT NULL,
-    capture_status TEXT NOT NULL,
-    artifact_json TEXT NOT NULL,
-    captured_at TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_screenshots_repo
-    ON screenshot_artifacts(owner_lower, repo_lower, captured_at);
-
-CREATE INDEX IF NOT EXISTS idx_screenshots_cache_key
-    ON screenshot_artifacts(cache_key, capture_status);
-
-CREATE TABLE IF NOT EXISTS video_generation_jobs (
-    job_id TEXT PRIMARY KEY,
-    owner_lower TEXT NOT NULL DEFAULT '',
-    repo_lower TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL,
-    current_stage TEXT,
-    locked_by TEXT,
+    video_path TEXT,
+    video_duration_seconds REAL,
+    video_size_bytes INTEGER,
     job_json TEXT NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS video_job_stages (
-    job_id TEXT NOT NULL,
-    stage TEXT NOT NULL,
-    status TEXT NOT NULL,
-    stage_json TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    PRIMARY KEY (job_id, stage)
-);
-
-CREATE INDEX IF NOT EXISTS idx_video_jobs_status
-    ON video_generation_jobs(status, updated_at);
+CREATE INDEX IF NOT EXISTS idx_generated_videos_repo
+    ON generated_videos(owner_lower, repo_lower, updated_at);
 """
 
 
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
 class RepositoryDatabase:
-    """SQLite database for repository profiles, architecture artifacts, and knowledge graphs."""
+    """Minimal SQLite persistence for finished videos + thread-safe session memory."""
 
     def __init__(self, database_path: Path | str) -> None:
         self._path = Path(database_path)
+        self._lock = threading.RLock()
+        self._checkpoint_dir = self._path.with_suffix(".checkpoints")
+        self._initialized = False
+
+        # Session memory (cleared automatically when process restarts)
+        self._profiles: dict[tuple[str, str], dict[str, RepositoryProfile]] = {}
+        self._latest_profile_commit: dict[tuple[str, str], str] = {}
+        self._architectures: dict[tuple[str, str], list[ArchitectureArtifact]] = {}
+        self._graphs: dict[tuple[str, str], list[KnowledgeGraph]] = {}
+        self._semantic_cache: dict[str, dict] = {}
+        self._screenshots: dict[str, object] = {}
+        self._screenshot_by_key: dict[str, str] = {}
+
+        self._active_jobs: dict[str, dict] = {}  # job_id -> {"json": str, "locked_by": str|None, "status": str, "owner_lower": str, "repo_lower": str, "updated_at": str}
+        self._job_stages: dict[str, dict[str, object]] = {}
+
+        self._quota: dict[tuple[str, str, str, str], list[int]] = {}  # -> [requests, tokens]
+        self._llm_cache: dict[str, dict] = {}  # key -> {"response_json": str, "created_at": str, "last_hit_at": str|None, "hit_count": int}
 
     @property
     def path(self) -> Path:
@@ -329,451 +102,204 @@ class RepositoryDatabase:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(str(self._path))
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON;")
-        conn.execute("PRAGMA journal_mode = WAL;")
         try:
-            with conn:
-                yield conn
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
         finally:
             conn.close()
 
     def initialize(self) -> None:
-        """Create tables and apply non-destructive migrations to existing databases."""
-        with self._connect() as conn:
-            conn.executescript(_SCHEMA_SQL)
-            self._migrate_technologies_context(conn)
+        with self._lock:
+            with self._connect() as conn:
+                conn.executescript(_SCHEMA_SQL)
+                finished = {r["job_id"] for r in conn.execute("SELECT job_id FROM generated_videos")}
+            if self._initialized:
+                return
+            self._initialized = True
+            from backend.models.video_job import VideoGenerationJob, StageExecutionResult, STAGE_ORDER
+            for path in sorted(self._checkpoint_dir.glob("*.json")):
+                try:
+                    payload = json.loads(path.read_text(encoding="utf-8"))
+                    job = VideoGenerationJob.model_validate(payload["job"])
+                    if path.stem != job.job_id:
+                        continue
+                    if job.job_id in finished:
+                        path.unlink(missing_ok=True)
+                        continue
+                    if job.status.value in _FINISHED_STATUSES:
+                        continue
+                    job.locked_by = None
+                    self._active_jobs[job.job_id] = self._entry(job)
+                    stages = {x.stage.value: x for x in map(StageExecutionResult.model_validate, payload["stages"])}
+                    self._job_stages[job.job_id] = {
+                        st.value: stages.get(st.value, StageExecutionResult(job_id=job.job_id, stage=st))
+                        for st in STAGE_ORDER
+                    }
+                    # Rehydrate only artifacts required by an interrupted job, not the global cache.
+                    profile_path = Path(job.output_dir) / "repository" / "profile.json"
+                    if profile_path.is_file():
+                        self.save_profile(RepositoryProfile.model_validate_json(profile_path.read_text(encoding="utf-8")))
+                    arch_path = Path(job.output_dir) / "architecture" / "architecture.json"
+                    if arch_path.is_file():
+                        self.save_architecture(ArchitectureArtifact.model_validate_json(arch_path.read_text(encoding="utf-8")))
+                except (OSError, ValueError, KeyError, TypeError) as exc:
+                    logger.warning("Could not reload job checkpoint %s: %s", path.name, type(exc).__name__)
 
-    def _migrate_technologies_context(self, conn: sqlite3.Connection) -> None:
-        """Add the `context` column to pre-Milestone-2 `technologies` tables safely."""
-        cols = {
-            row["name"]
-            for row in conn.execute("PRAGMA table_info(technologies)").fetchall()
-        }
-        if "context" not in cols:
-            conn.execute(
-                "ALTER TABLE technologies ADD COLUMN context TEXT NOT NULL DEFAULT 'core_runtime'"
-            )
+    def _checkpoint_path(self, job_id: str) -> Path:
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", job_id):
+            raise ValueError("Invalid job identifier.")
+        return self._checkpoint_dir / (job_id + ".json")
 
-    def _ensure_repository_row(
-        self, conn: sqlite3.Connection, identity: RepositoryIdentity
-    ) -> int:
-        now_iso = datetime.now(timezone.utc).isoformat()
-        owner_lower = identity.owner.lower()
-        repo_lower = identity.repo.lower()
-        conn.execute(
-            """
-            INSERT INTO repositories (owner, repo, owner_lower, repo_lower, canonical_url, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(owner_lower, repo_lower) DO UPDATE SET
-                owner = excluded.owner,
-                repo = excluded.repo,
-                canonical_url = excluded.canonical_url,
-                updated_at = excluded.updated_at
-            """,
-            (
-                identity.owner,
-                identity.repo,
-                owner_lower,
-                repo_lower,
-                identity.canonical_url,
-                now_iso,
-                now_iso,
-            ),
-        )
-        row = conn.execute(
-            "SELECT id FROM repositories WHERE owner_lower = ? AND repo_lower = ?",
-            (owner_lower, repo_lower),
-        ).fetchone()
-        assert row is not None
-        return int(row["id"])
+    @staticmethod
+    def _entry(job, locked_by=None):
+        return {"json": job.model_copy(update={"locked_by": locked_by}).model_dump_json(),
+                "locked_by": locked_by, "status": job.status.value,
+                "owner_lower": job.owner.lower(), "repo_lower": job.repo.lower(),
+                "updated_at": job.updated_at.isoformat()}
 
+    def _write_checkpoint(self, job_id):
+        entry = self._active_jobs.get(job_id)
+        if entry is None or entry["status"] in _FINISHED_STATUSES:
+            return
+        path = self._checkpoint_path(job_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_suffix(".tmp")
+        payload = {"job": json.loads(entry["json"]),
+                   "stages": [v.model_dump(mode="json") for v in self._job_stages.get(job_id, {}).values()]}
+        temp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        temp.replace(path)
+
+    def _forget_finished(self, job_id):
+        self._checkpoint_path(job_id).unlink(missing_ok=True)
+        self._active_jobs.pop(job_id, None)
+        self._job_stages.pop(job_id, None)
+
+    def _persist_final_stages(self, job):
+        stages = self._job_stages.get(job.job_id)
+        if stages and job.output_dir and Path(job.output_dir).is_dir():
+            target = Path(job.output_dir) / "stages.json"
+            temp = target.with_suffix(".tmp")
+            temp.write_text(json.dumps([v.model_dump(mode="json") for v in stages.values()]), encoding="utf-8")
+            temp.replace(target)
+
+    # ------------------------------------------------------------------
+    # Session Memory: Semantic Parse Cache
+    # ------------------------------------------------------------------
+    def get_semantic_parse(self, cache_key: str) -> dict | None:
+        with self._lock:
+            val = self._semantic_cache.get(cache_key)
+            return json.loads(json.dumps(val)) if val is not None else None
+
+    def save_semantic_parse(self, cache_key: str, repository_identity: str, commit_sha: str, parsed: dict) -> None:
+        with self._lock:
+            self._semantic_cache[cache_key] = json.loads(json.dumps(parsed))
+            _cap(self._semantic_cache, _MAX_SEMANTIC)
+
+    # ------------------------------------------------------------------
+    # Session Memory: Repositories, Files, Technologies
+    # ------------------------------------------------------------------
     def save_profile(self, profile: RepositoryProfile) -> None:
-        """Persist a repository profile idempotently, keyed by (owner, repo, commit_sha)."""
-        profile_to_store = profile.model_copy(update={"from_cache": False})
-        profile_json = profile_to_store.model_dump_json()
+        key = (profile.identity.owner.lower(), profile.identity.repo.lower())
+        with self._lock:
+            bucket = self._profiles.setdefault(key, {})
+            bucket.pop(profile.commit_sha, None)
+            bucket[profile.commit_sha] = profile.model_copy(deep=True)
+            self._latest_profile_commit[key] = profile.commit_sha
+            _cap(bucket, _MAX_VERSIONS)
+            _cap(self._profiles, _MAX_REPOS)
+            for stale in set(self._latest_profile_commit) - self._profiles.keys():
+                self._latest_profile_commit.pop(stale, None)
 
-        with self._connect() as conn:
-            repository_id = self._ensure_repository_row(conn, profile.identity)
-
-            conn.execute(
-                """
-                INSERT INTO repository_versions (
-                    repository_id, commit_sha, status, description, default_branch,
-                    profile_json, tree_truncated, total_files_discovered,
-                    files_downloaded, bytes_downloaded, indexed_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(repository_id, commit_sha) DO UPDATE SET
-                    status = excluded.status,
-                    description = excluded.description,
-                    default_branch = excluded.default_branch,
-                    profile_json = excluded.profile_json,
-                    tree_truncated = excluded.tree_truncated,
-                    total_files_discovered = excluded.total_files_discovered,
-                    files_downloaded = excluded.files_downloaded,
-                    bytes_downloaded = excluded.bytes_downloaded,
-                    indexed_at = excluded.indexed_at
-                """,
-                (
-                    repository_id,
-                    profile.commit_sha,
-                    profile.status.value,
-                    profile.description,
-                    profile.metadata.default_branch,
-                    profile_json,
-                    int(profile.tree_truncated),
-                    profile.total_files_discovered,
-                    profile.files_downloaded,
-                    profile.bytes_downloaded,
-                    profile.indexed_at.isoformat(),
-                ),
-            )
-
-            version_row = conn.execute(
-                "SELECT id FROM repository_versions WHERE repository_id = ? AND commit_sha = ?",
-                (repository_id, profile.commit_sha),
-            ).fetchone()
-            assert version_row is not None
-            version_id = int(version_row["id"])
-
-            conn.execute("DELETE FROM repository_files WHERE version_id = ?", (version_id,))
-            conn.executemany(
-                """
-                INSERT INTO repository_files (
-                    version_id, path, size, sha, entry_type, extension, included,
-                    exclusion_reason, is_manifest, is_config, is_readme, is_entrypoint,
-                    content_downloaded
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                [
-                    (
-                        version_id,
-                        f.path,
-                        f.size,
-                        f.sha,
-                        f.entry_type,
-                        f.extension,
-                        int(f.included),
-                        f.exclusion_reason,
-                        int(f.is_manifest),
-                        int(f.is_config),
-                        int(f.is_readme),
-                        int(f.is_entrypoint),
-                        int(f.content_downloaded),
-                    )
-                    for f in profile.files
-                ],
-            )
-
-            conn.execute("DELETE FROM technologies WHERE version_id = ?", (version_id,))
-            conn.executemany(
-                """
-                INSERT INTO technologies (
-                    version_id, name, category, version, source_file, evidence,
-                    confidence, evidence_classification, context
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                [
-                    (
-                        version_id,
-                        t.name,
-                        t.category,
-                        t.version,
-                        t.source_file,
-                        t.evidence,
-                        t.confidence,
-                        t.evidence_classification.value,
-                        t.context.value,
-                    )
-                    for t in profile.technologies
-                ],
-            )
-
-    def get_profile_by_commit(
-        self, owner: str, repo: str, commit_sha: str
-    ) -> RepositoryProfile | None:
-        with self._connect() as conn:
-            row = conn.execute(
-                """
-                SELECT v.profile_json
-                FROM repository_versions v
-                JOIN repositories r ON r.id = v.repository_id
-                WHERE r.owner_lower = ? AND r.repo_lower = ? AND v.commit_sha = ?
-                LIMIT 1
-                """,
-                (owner.lower(), repo.lower(), commit_sha),
-            ).fetchone()
-        if row is None:
-            return None
-        profile = RepositoryProfile.model_validate_json(row["profile_json"])
-        return profile.model_copy(update={"from_cache": True})
+    def get_profile_by_commit(self, owner: str, repo: str, commit_sha: str) -> RepositoryProfile | None:
+        key = (owner.lower(), repo.lower())
+        with self._lock:
+            p = self._profiles.get(key, {}).get(commit_sha)
+            if p is None:
+                return None
+            out = p.model_copy(deep=True)
+            out.from_cache = True
+            return out
 
     def get_latest_profile(self, owner: str, repo: str) -> RepositoryProfile | None:
-        with self._connect() as conn:
-            row = conn.execute(
-                """
-                SELECT v.profile_json
-                FROM repository_versions v
-                JOIN repositories r ON r.id = v.repository_id
-                WHERE r.owner_lower = ? AND r.repo_lower = ?
-                ORDER BY v.indexed_at DESC, v.id DESC
-                LIMIT 1
-                """,
-                (owner.lower(), repo.lower()),
-            ).fetchone()
-        if row is None:
-            return None
-        profile = RepositoryProfile.model_validate_json(row["profile_json"])
-        return profile.model_copy(update={"from_cache": True})
+        key = (owner.lower(), repo.lower())
+        with self._lock:
+            sha = self._latest_profile_commit.get(key)
+            if not sha:
+                return None
+            p = self._profiles.get(key, {}).get(sha)
+            if p is None:
+                return None
+            out = p.model_copy(deep=True)
+            out.from_cache = True
+            return out
 
     def get_technologies(
-        self, owner: str, repo: str, commit_sha: str | None = None
-    ) -> list[Technology] | None:
-        with self._connect() as conn:
-            if commit_sha is not None:
-                version_row = conn.execute(
-                    """
-                    SELECT v.id
-                    FROM repository_versions v
-                    JOIN repositories r ON r.id = v.repository_id
-                    WHERE r.owner_lower = ? AND r.repo_lower = ? AND v.commit_sha = ?
-                    LIMIT 1
-                    """,
-                    (owner.lower(), repo.lower(), commit_sha),
-                ).fetchone()
-            else:
-                version_row = conn.execute(
-                    """
-                    SELECT v.id
-                    FROM repository_versions v
-                    JOIN repositories r ON r.id = v.repository_id
-                    WHERE r.owner_lower = ? AND r.repo_lower = ?
-                    ORDER BY v.indexed_at DESC, v.id DESC
-                    LIMIT 1
-                    """,
-                    (owner.lower(), repo.lower()),
-                ).fetchone()
-
-            if version_row is None:
-                return None
-
-            rows = conn.execute(
-                """
-                SELECT name, category, version, source_file, evidence, confidence,
-                       evidence_classification, context
-                FROM technologies
-                WHERE version_id = ?
-                ORDER BY category ASC, confidence DESC, LOWER(name) ASC
-                """,
-                (int(version_row["id"]),),
-            ).fetchall()
-
-        return [
-            Technology(
-                name=row["name"],
-                category=row["category"],
-                version=row["version"],
-                source_file=row["source_file"],
-                evidence=row["evidence"],
-                confidence=float(row["confidence"]),
-                evidence_classification=EvidenceClassification(row["evidence_classification"]),
-                context=TechnologyContext(row["context"] or "core_runtime"),
-            )
-            for row in rows
-        ]
-
-    # --- Milestone 2: Architecture artifact persistence ---
-
-    def save_architecture(
         self,
-        artifact: ArchitectureArtifact,
+        owner: str,
+        repo: str,
+        commit_sha: str | None = None,
         *,
-        make_active: bool = True,
-    ) -> None:
-        """Persist an architecture artifact idempotently while preserving history/provenance."""
-        artifact_json = artifact.model_copy(update={"from_cache": False}).model_dump_json()
-        with self._connect() as conn:
-            repository_id = self._ensure_repository_row(conn, artifact.identity)
-            if make_active:
-                conn.execute(
-                    """
-                    UPDATE architecture_artifacts
-                    SET is_active = 0
-                    WHERE repository_id = ? AND requested_commit_sha = ?
-                    """,
-                    (repository_id, artifact.requested_commit_sha),
-                )
-            conn.execute(
-                """
-                INSERT INTO architecture_artifacts (
-                    artifact_id, repository_id, requested_commit_sha, provider_name,
-                    provider_status, provider_commit_sha, version_status,
-                    is_active, artifact_json, retrieved_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(artifact_id) DO UPDATE SET
-                    provider_status = excluded.provider_status,
-                    version_status = excluded.version_status,
-                    is_active = excluded.is_active,
-                    artifact_json = excluded.artifact_json,
-                    retrieved_at = excluded.retrieved_at
-                """,
-                (
-                    artifact.artifact_id,
-                    repository_id,
-                    artifact.requested_commit_sha,
-                    artifact.provider_name,
-                    artifact.provider_status.value,
-                    artifact.provider_commit_sha,
-                    artifact.version_status.value,
-                    int(make_active),
-                    artifact_json,
-                    artifact.retrieved_at.isoformat(),
-                ),
-            )
+        context: TechnologyContext | None = None,
+    ) -> list[Technology] | None:
+        profile = (
+            self.get_profile_by_commit(owner, repo, commit_sha)
+            if commit_sha
+            else self.get_latest_profile(owner, repo)
+        )
+        if profile is None:
+            return None
+        techs = list(profile.technologies)
+        if context is not None:
+            techs = [t for t in techs if t.context == context]
+        return techs
+
+    # ------------------------------------------------------------------
+    # Session Memory: Architecture Artifacts (GitDiagram / Manual)
+    # ------------------------------------------------------------------
+    def save_architecture(self, artifact: ArchitectureArtifact, *, make_active: bool = True) -> None:
+        key = (artifact.identity.owner.lower(), artifact.identity.repo.lower())
+        with self._lock:
+            items = self._architectures.setdefault(key, [])
+            items[:] = [a for a in items if a.artifact_id != artifact.artifact_id]
+            items.insert(0, artifact.model_copy(deep=True))
+            del items[_MAX_VERSIONS:]
+            _cap(self._architectures, _MAX_REPOS)
 
     def get_latest_architecture(
         self,
         owner: str,
         repo: str,
-        commit_sha: str | None = None,
+        requested_commit_sha: str | None = None,
     ) -> ArchitectureArtifact | None:
-        with self._connect() as conn:
-            if commit_sha is not None:
-                row = conn.execute(
-                    """
-                    SELECT a.artifact_json
-                    FROM architecture_artifacts a
-                    JOIN repositories r ON r.id = a.repository_id
-                    WHERE r.owner_lower = ? AND r.repo_lower = ? AND a.requested_commit_sha = ?
-                    ORDER BY a.is_active DESC, a.retrieved_at DESC, a.id DESC
-                    LIMIT 1
-                    """,
-                    (owner.lower(), repo.lower(), commit_sha),
-                ).fetchone()
-            else:
-                row = conn.execute(
-                    """
-                    SELECT a.artifact_json
-                    FROM architecture_artifacts a
-                    JOIN repositories r ON r.id = a.repository_id
-                    WHERE r.owner_lower = ? AND r.repo_lower = ?
-                    ORDER BY a.is_active DESC, a.retrieved_at DESC, a.id DESC
-                    LIMIT 1
-                    """,
-                    (owner.lower(), repo.lower()),
-                ).fetchone()
-        if row is None:
+        key = (owner.lower(), repo.lower())
+        with self._lock:
+            items = self._architectures.get(key, [])
+            for a in items:
+                if requested_commit_sha is None or a.requested_commit_sha == requested_commit_sha:
+                    out = a.model_copy(deep=True)
+                    out.from_cache = True
+                    return out
             return None
-        artifact = ArchitectureArtifact.model_validate_json(row["artifact_json"])
-        return artifact.model_copy(update={"from_cache": True})
 
-    def list_architecture_artifacts(
-        self, owner: str, repo: str
-    ) -> list[ArchitectureArtifact]:
-        with self._connect() as conn:
-            rows = conn.execute(
-                """
-                SELECT a.artifact_json
-                FROM architecture_artifacts a
-                JOIN repositories r ON r.id = a.repository_id
-                WHERE r.owner_lower = ? AND r.repo_lower = ?
-                ORDER BY a.retrieved_at DESC, a.id DESC
-                """,
-                (owner.lower(), repo.lower()),
-            ).fetchall()
-        return [
-            ArchitectureArtifact.model_validate_json(row["artifact_json"]).model_copy(
-                update={"from_cache": True}
-            )
-            for row in rows
-        ]
+    def list_architecture_artifacts(self, owner: str, repo: str) -> list[ArchitectureArtifact]:
+        key = (owner.lower(), repo.lower())
+        with self._lock:
+            return [a.model_copy(deep=True) for a in self._architectures.get(key, [])]
 
-    # --- Milestone 2: Knowledge graph persistence ---
-
+    # ------------------------------------------------------------------
+    # Session Memory: Knowledge Graphs
+    # ------------------------------------------------------------------
     def save_knowledge_graph(self, kg: KnowledgeGraph) -> None:
-        """Persist a KnowledgeGraph idempotently in a single transaction."""
-        with self._connect() as conn:
-            repository_id = self._ensure_repository_row(conn, kg.identity)
-            conn.execute(
-                """
-                INSERT INTO knowledge_graphs (
-                    graph_id, repository_id, commit_sha, architecture_artifact_id,
-                    coverage_json, limitations_json, generated_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(graph_id) DO UPDATE SET
-                    architecture_artifact_id = excluded.architecture_artifact_id,
-                    coverage_json = excluded.coverage_json,
-                    limitations_json = excluded.limitations_json,
-                    generated_at = excluded.generated_at
-                """,
-                (
-                    kg.graph_id,
-                    repository_id,
-                    kg.commit_sha,
-                    kg.architecture_artifact_id,
-                    kg.coverage.model_dump_json(),
-                    json.dumps(kg.limitations),
-                    kg.generated_at.isoformat(),
-                ),
-            )
-            row = conn.execute(
-                "SELECT id FROM knowledge_graphs WHERE graph_id = ?",
-                (kg.graph_id,),
-            ).fetchone()
-            assert row is not None
-            graph_db_id = int(row["id"])
-
-            conn.execute("DELETE FROM graph_nodes WHERE graph_db_id = ?", (graph_db_id,))
-            conn.executemany(
-                """
-                INSERT INTO graph_nodes (
-                    graph_db_id, node_id, node_type, label,
-                    properties_json, evidence_classification, evidence_json
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                [
-                    (
-                        graph_db_id,
-                        n.id,
-                        n.node_type.value,
-                        n.label,
-                        json.dumps(n.properties),
-                        n.evidence_classification.value,
-                        json.dumps([e.model_dump() for e in n.evidence]),
-                    )
-                    for n in kg.nodes
-                ],
-            )
-
-            conn.execute("DELETE FROM graph_edges WHERE graph_db_id = ?", (graph_db_id,))
-            conn.executemany(
-                """
-                INSERT INTO graph_edges (
-                    graph_db_id, edge_id, source_id, target_id, edge_type,
-                    label, properties_json, evidence_classification, evidence_json
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                [
-                    (
-                        graph_db_id,
-                        e.id,
-                        e.source_id,
-                        e.target_id,
-                        e.edge_type.value,
-                        e.label,
-                        json.dumps(e.properties),
-                        e.evidence_classification.value,
-                        json.dumps([ev.model_dump() for ev in e.evidence]),
-                    )
-                    for e in kg.edges
-                ],
-            )
+        key = (kg.identity.owner.lower(), kg.identity.repo.lower())
+        with self._lock:
+            items = self._graphs.setdefault(key, [])
+            items[:] = [g for g in items if g.graph_id != kg.graph_id]
+            items.insert(0, kg.model_copy(deep=True))
+            del items[_MAX_VERSIONS:]
+            _cap(self._graphs, _MAX_REPOS)
 
     def get_latest_knowledge_graph(
         self,
@@ -781,613 +307,499 @@ class RepositoryDatabase:
         repo: str,
         commit_sha: str | None = None,
     ) -> KnowledgeGraph | None:
-        with self._connect() as conn:
-            if commit_sha is not None:
-                graph_row = conn.execute(
-                    """
-                    SELECT g.*, r.owner, r.repo, r.canonical_url
-                    FROM knowledge_graphs g
-                    JOIN repositories r ON r.id = g.repository_id
-                    WHERE r.owner_lower = ? AND r.repo_lower = ? AND g.commit_sha = ?
-                    ORDER BY g.generated_at DESC, g.id DESC
-                    LIMIT 1
-                    """,
-                    (owner.lower(), repo.lower(), commit_sha),
-                ).fetchone()
-            else:
-                graph_row = conn.execute(
-                    """
-                    SELECT g.*, r.owner, r.repo, r.canonical_url
-                    FROM knowledge_graphs g
-                    JOIN repositories r ON r.id = g.repository_id
-                    WHERE r.owner_lower = ? AND r.repo_lower = ?
-                    ORDER BY g.generated_at DESC, g.id DESC
-                    LIMIT 1
-                    """,
-                    (owner.lower(), repo.lower()),
-                ).fetchone()
-
-            if graph_row is None:
-                return None
-
-            graph_db_id = int(graph_row["id"])
-            node_rows = conn.execute(
-                """
-                SELECT node_id, node_type, label, properties_json, evidence_classification, evidence_json
-                FROM graph_nodes
-                WHERE graph_db_id = ?
-                ORDER BY node_id ASC
-                """,
-                (graph_db_id,),
-            ).fetchall()
-            edge_rows = conn.execute(
-                """
-                SELECT edge_id, source_id, target_id, edge_type, label, properties_json,
-                       evidence_classification, evidence_json
-                FROM graph_edges
-                WHERE graph_db_id = ?
-                ORDER BY edge_id ASC
-                """,
-                (graph_db_id,),
-            ).fetchall()
-
-        nodes = [
-            GraphNode(
-                id=r["node_id"],
-                node_type=NodeType(r["node_type"]),
-                label=r["label"],
-                properties=json.loads(r["properties_json"]),
-                evidence_classification=GraphEvidenceClassification(r["evidence_classification"]),
-                evidence=[GraphEvidence.model_validate(item) for item in json.loads(r["evidence_json"])],
-            )
-            for r in node_rows
-        ]
-        edges = [
-            GraphEdge(
-                id=r["edge_id"],
-                source_id=r["source_id"],
-                target_id=r["target_id"],
-                edge_type=EdgeType(r["edge_type"]),
-                label=r["label"],
-                properties=json.loads(r["properties_json"]),
-                evidence_classification=GraphEvidenceClassification(r["evidence_classification"]),
-                evidence=[GraphEvidence.model_validate(item) for item in json.loads(r["evidence_json"])],
-            )
-            for r in edge_rows
-        ]
-
-        return KnowledgeGraph(
-            graph_id=graph_row["graph_id"],
-            identity=RepositoryIdentity(
-                owner=graph_row["owner"],
-                repo=graph_row["repo"],
-                canonical_url=graph_row["canonical_url"],
-            ),
-            commit_sha=graph_row["commit_sha"],
-            architecture_artifact_id=graph_row["architecture_artifact_id"],
-            generated_at=datetime.fromisoformat(graph_row["generated_at"]),
-            coverage=AnalysisCoverage.model_validate_json(graph_row["coverage_json"]),
-            limitations=json.loads(graph_row["limitations_json"]),
-            nodes=nodes,
-            edges=edges,
-        )
-
-    # --- Milestone 3: Storyboard generation persistence ---
-
-    def save_generation_record(self, record: GenerationRecord) -> None:
-        """Persist a generation record idempotently. Never stores API keys."""
-        to_store = record.model_copy(update={"from_cache": False})
-        chapter_count = len(record.storyboard.chapters) if record.storyboard else 0
-        scene_count = (
-            sum(len(ch.scenes) for ch in record.storyboard.chapters)
-            if record.storyboard
-            else 0
-        )
-        with self._connect() as conn:
-            repository_id = self._ensure_repository_row(conn, record.identity)
-            conn.execute(
-                """
-                INSERT INTO storyboard_generations (
-                    storyboard_id, repository_id, commit_sha, mode,
-                    selected_component_id, status, provider_name, model_name,
-                    is_mock, prompt_version, context_fingerprint,
-                    architecture_artifact_id, architecture_fingerprint,
-                    record_json, chapter_count, scene_count, created_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(storyboard_id) DO UPDATE SET
-                    status = excluded.status,
-                    record_json = excluded.record_json,
-                    chapter_count = excluded.chapter_count,
-                    scene_count = excluded.scene_count,
-                    created_at = excluded.created_at
-                """,
-                (
-                    record.storyboard_id,
-                    repository_id,
-                    record.commit_sha,
-                    record.mode.value,
-                    record.selected_component_id,
-                    record.status.value,
-                    record.provider_name,
-                    record.model_name,
-                    int(record.is_mock),
-                    record.prompt_version,
-                    record.context_fingerprint,
-                    record.architecture_artifact_id,
-                    record.architecture_fingerprint,
-                    to_store.model_dump_json(),
-                    chapter_count,
-                    scene_count,
-                    record.created_at.isoformat(),
-                ),
-            )
-
-    def get_generation_record(self, storyboard_id: str) -> GenerationRecord | None:
-        with self._connect() as conn:
-            row = conn.execute(
-                "SELECT record_json FROM storyboard_generations WHERE storyboard_id = ? LIMIT 1",
-                (storyboard_id,),
-            ).fetchone()
-        if row is None:
+        key = (owner.lower(), repo.lower())
+        with self._lock:
+            items = self._graphs.get(key, [])
+            for g in items:
+                if commit_sha is None or g.commit_sha == commit_sha:
+                    return g.model_copy(deep=True)
             return None
-        return GenerationRecord.model_validate_json(row["record_json"])
-
-    def list_generation_summaries(self, owner: str, repo: str) -> list[GenerationSummary]:
-        with self._connect() as conn:
-            rows = conn.execute(
-                """
-                SELECT s.storyboard_id, s.mode, s.selected_component_id, s.commit_sha,
-                       s.status, s.provider_name, s.model_name, s.is_mock,
-                       s.chapter_count, s.scene_count, s.created_at
-                FROM storyboard_generations s
-                JOIN repositories r ON r.id = s.repository_id
-                WHERE r.owner_lower = ? AND r.repo_lower = ?
-                ORDER BY s.created_at DESC, s.id DESC
-                """,
-                (owner.lower(), repo.lower()),
-            ).fetchall()
-        return [
-            GenerationSummary(
-                storyboard_id=row["storyboard_id"],
-                mode=GenerationMode(row["mode"]),
-                selected_component_id=row["selected_component_id"],
-                commit_sha=row["commit_sha"],
-                status=GenerationStatus(row["status"]),
-                provider_name=row["provider_name"],
-                model_name=row["model_name"],
-                is_mock=bool(row["is_mock"]),
-                chapter_count=int(row["chapter_count"]),
-                scene_count=int(row["scene_count"]),
-                created_at=datetime.fromisoformat(row["created_at"]),
-            )
-            for row in rows
-        ]
-
-    # --- Milestone 3.1: Token accounting & resumable checkpoints ---
-
-    def save_llm_usage_records(self, records: list[dict]) -> None:
-        if not records:
-            return
-        with self._connect() as conn:
-            conn.executemany(
-                """
-                INSERT INTO llm_usage_records (
-                    generation_id, chapter_id, task_type, provider, model,
-                    input_tokens, output_tokens, reasoning_tokens, total_tokens,
-                    usage_source, latency_ms, retry_count, status,
-                    error_category, error_message, created_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                [
-                    (
-                        r["generation_id"],
-                        r.get("chapter_id"),
-                        r["task_type"],
-                        r["provider"],
-                        r["model"],
-                        int(r.get("input_tokens", 0)),
-                        int(r.get("output_tokens", 0)),
-                        r.get("reasoning_tokens"),
-                        int(r.get("total_tokens", 0)),
-                        r.get("usage_source", "reported"),
-                        float(r.get("latency_ms", 0.0)),
-                        int(r.get("retry_count", 0)),
-                        r.get("status", "success"),
-                        r.get("error_category"),
-                        r.get("error_message"),
-                        r["created_at"] if isinstance(r["created_at"], str) else r["created_at"].isoformat(),
-                    )
-                    for r in records
-                ],
-            )
-
-    def get_llm_usage_records(self, generation_id: str) -> list[dict]:
-        with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT * FROM llm_usage_records WHERE generation_id = ? ORDER BY id ASC",
-                (generation_id,),
-            ).fetchall()
-        return [dict(row) for row in rows]
-
-    def save_generation_checkpoint(
-        self,
-        *,
-        checkpoint_key: str,
-        generation_id: str,
-        stage: str,
-        chapter_id: str | None,
-        scene_id: str | None,
-        context_fingerprint: str,
-        prompt_version: str,
-        provider_name: str,
-        model_name: str,
-        payload_json: str,
-    ) -> None:
-        now_iso = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO generation_checkpoints (
-                    checkpoint_key, generation_id, stage, chapter_id, scene_id,
-                    context_fingerprint, prompt_version, provider_name, model_name,
-                    payload_json, created_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(checkpoint_key) DO UPDATE SET
-                    provider_name = excluded.provider_name,
-                    model_name = excluded.model_name,
-                    payload_json = excluded.payload_json,
-                    created_at = excluded.created_at
-                """,
-                (
-                    checkpoint_key,
-                    generation_id,
-                    stage,
-                    chapter_id,
-                    scene_id,
-                    context_fingerprint,
-                    prompt_version,
-                    provider_name,
-                    model_name,
-                    payload_json,
-                    now_iso,
-                ),
-            )
-
-    def get_generation_checkpoint(
-        self,
-        *,
-        generation_id: str,
-        stage: str,
-        chapter_id: str | None,
-        scene_id: str | None,
-        context_fingerprint: str,
-        prompt_version: str,
-    ) -> dict | None:
-        with self._connect() as conn:
-            row = conn.execute(
-                """
-                SELECT provider_name, model_name, payload_json
-                FROM generation_checkpoints
-                WHERE generation_id = ?
-                  AND stage = ?
-                  AND COALESCE(chapter_id, '') = COALESCE(?, '')
-                  AND COALESCE(scene_id, '') = COALESCE(?, '')
-                  AND context_fingerprint = ?
-                  AND prompt_version = ?
-                ORDER BY id DESC
-                LIMIT 1
-                """,
-                (generation_id, stage, chapter_id, scene_id, context_fingerprint, prompt_version),
-            ).fetchone()
-        return dict(row) if row is not None else None
 
     # ------------------------------------------------------------------
-    # Milestone 5: Audio artifacts & video timelines
+    # Session Memory: Screenshot Artifacts
     # ------------------------------------------------------------------
-
-    def save_audio_artifact(self, artifact: AudioArtifact) -> None:
-        now_iso = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO audio_artifacts (
-                    artifact_id, cache_key, storyboard_id, scene_id, chapter_id,
-                    status, provider, voice, audio_path, measured_duration_seconds,
-                    timing_provenance, artifact_json, created_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(artifact_id) DO UPDATE SET
-                    status = excluded.status,
-                    audio_path = excluded.audio_path,
-                    measured_duration_seconds = excluded.measured_duration_seconds,
-                    timing_provenance = excluded.timing_provenance,
-                    artifact_json = excluded.artifact_json,
-                    created_at = excluded.created_at
-                """,
-                (
-                    artifact.artifact_id,
-                    artifact.cache_key,
-                    artifact.storyboard_id,
-                    artifact.scene_id,
-                    artifact.chapter_id,
-                    artifact.status.value,
-                    artifact.voice_config.provider,
-                    artifact.voice_config.voice,
-                    artifact.audio_path,
-                    artifact.measured_duration_seconds,
-                    artifact.timing_provenance.value,
-                    artifact.model_dump_json(),
-                    now_iso,
-                ),
-            )
-
-    def get_audio_artifacts_for_storyboard(self, storyboard_id: str) -> list[AudioArtifact]:
-        with self._connect() as conn:
-            rows = conn.execute(
-                """
-                SELECT artifact_json
-                FROM audio_artifacts
-                WHERE storyboard_id = ?
-                ORDER BY id ASC
-                """,
-                (storyboard_id,),
-            ).fetchall()
-        # Keep the latest artifact per scene_id
-        by_scene: dict[str, AudioArtifact] = {}
-        for row in rows:
-            art = AudioArtifact.model_validate_json(row["artifact_json"])
-            by_scene[art.scene_id] = art
-        return list(by_scene.values())
-
-    def get_audio_artifact_by_cache_key(self, cache_key: str) -> AudioArtifact | None:
-        with self._connect() as conn:
-            row = conn.execute(
-                """
-                SELECT artifact_json
-                FROM audio_artifacts
-                WHERE cache_key = ? AND status = 'complete'
-                ORDER BY id DESC
-                LIMIT 1
-                """,
-                (cache_key,),
-            ).fetchone()
-        return AudioArtifact.model_validate_json(row["artifact_json"]) if row is not None else None
-
-    def save_video_timeline(self, timeline: VideoTimeline) -> None:
-        now_iso = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO video_timelines (
-                    storyboard_id, status, total_duration_seconds, timeline_json, created_at, updated_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(storyboard_id) DO UPDATE SET
-                    status = excluded.status,
-                    total_duration_seconds = excluded.total_duration_seconds,
-                    timeline_json = excluded.timeline_json,
-                    updated_at = excluded.updated_at
-                """,
-                (
-                    timeline.storyboard_id,
-                    timeline.status.value,
-                    timeline.total_duration_seconds,
-                    timeline.model_dump_json(),
-                    now_iso,
-                    now_iso,
-                ),
-            )
-
-    def get_video_timeline(self, storyboard_id: str) -> VideoTimeline | None:
-        with self._connect() as conn:
-            row = conn.execute(
-                "SELECT timeline_json FROM video_timelines WHERE storyboard_id = ?",
-                (storyboard_id,),
-            ).fetchone()
-        return VideoTimeline.model_validate_json(row["timeline_json"]) if row is not None else None
-
-    # ------------------------------------------------------------------
-    # Milestone 7: Application Screenshot Artifacts
-    # ------------------------------------------------------------------
-
     def save_screenshot_artifact(self, artifact) -> None:
-        with self._connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO screenshot_artifacts (
-                    artifact_id, cache_key, owner_lower, repo_lower, commit_sha,
-                    original_url, capture_status, artifact_json, captured_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(artifact_id) DO UPDATE SET
-                    capture_status = excluded.capture_status,
-                    artifact_json = excluded.artifact_json,
-                    captured_at = excluded.captured_at
-                """,
-                (
-                    artifact.artifact_id,
-                    artifact.cache_key,
-                    artifact.identity.owner.lower(),
-                    artifact.identity.repo.lower(),
-                    artifact.commit_sha,
-                    artifact.original_url,
-                    artifact.capture_status.value,
-                    artifact.model_dump_json(),
-                    artifact.captured_at.isoformat(),
-                ),
-            )
+        with self._lock:
+            self._screenshots[artifact.artifact_id] = artifact.model_copy(deep=True)
+            if getattr(artifact, "cache_key", None):
+                self._screenshot_by_key[artifact.cache_key] = artifact.artifact_id
+            _cap(self._screenshots, _MAX_SCREENSHOTS)
+            for key, aid in list(self._screenshot_by_key.items()):
+                if aid not in self._screenshots:
+                    self._screenshot_by_key.pop(key, None)
 
     def get_screenshot_artifact(self, artifact_id: str):
-        from backend.models.application import ScreenshotArtifact
-
-        with self._connect() as conn:
-            row = conn.execute(
-                "SELECT artifact_json FROM screenshot_artifacts WHERE artifact_id = ?",
-                (artifact_id,),
-            ).fetchone()
-        return ScreenshotArtifact.model_validate_json(row["artifact_json"]) if row is not None else None
+        with self._lock:
+            a = self._screenshots.get(artifact_id)
+            return a.model_copy(deep=True) if a is not None else None
 
     def get_screenshot_by_cache_key(self, cache_key: str):
-        from backend.models.application import ScreenshotArtifact
-
-        with self._connect() as conn:
-            row = conn.execute(
-                """
-                SELECT artifact_json FROM screenshot_artifacts
-                WHERE cache_key = ?
-                ORDER BY captured_at DESC LIMIT 1
-                """,
-                (cache_key,),
-            ).fetchone()
-        return ScreenshotArtifact.model_validate_json(row["artifact_json"]) if row is not None else None
+        with self._lock:
+            aid = self._screenshot_by_key.get(cache_key)
+            if not aid:
+                return None
+            a = self._screenshots.get(aid)
+            return a.model_copy(deep=True) if a is not None else None
 
     def list_screenshot_artifacts(self, owner: str, repo: str):
-        from backend.models.application import ScreenshotArtifact
-
-        with self._connect() as conn:
-            rows = conn.execute(
-                """
-                SELECT artifact_json FROM screenshot_artifacts
-                WHERE owner_lower = ? AND repo_lower = ?
-                ORDER BY captured_at DESC
-                """,
-                (owner.lower(), repo.lower()),
-            ).fetchall()
-        return [ScreenshotArtifact.model_validate_json(r["artifact_json"]) for r in rows]
+        ol, rl = owner.lower(), repo.lower()
+        with self._lock:
+            return [
+                a.model_copy(deep=True)
+                for a in self._screenshots.values()
+                if a.identity.owner.lower() == ol and a.identity.repo.lower() == rl
+            ]
 
     # ------------------------------------------------------------------
-    # Milestone 9: Persistent Video Generation Jobs & Stage Checkpoints
+    # Minimal Persistent SQLite: ONLY Finished Generated Videos
+    # Active jobs and stages use JSON checkpoints outside SQLite.
     # ------------------------------------------------------------------
-
     def save_video_job(self, job) -> None:
-        with self._connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO video_generation_jobs (
-                    job_id, owner_lower, repo_lower, status, current_stage,
-                    locked_by, job_json, created_at, updated_at
+        ol = job.owner.lower()
+        rl = job.repo.lower()
+        status = job.status.value
+        updated_iso = job.updated_at.isoformat() if job.updated_at else _now_iso()
+        created_iso = job.created_at.isoformat() if job.created_at else _now_iso()
+
+        with self._lock:
+            existing = self._active_jobs.get(job.job_id)
+            locked_by = existing["locked_by"] if existing else None
+            if existing is None and status not in _FINISHED_STATUSES and len(self._active_jobs) >= _MAX_PENDING:
+                raise ValueError("Too many unfinished jobs. Delete old paused, failed or cancelled jobs before starting another.")
+            self._active_jobs[job.job_id] = self._entry(job, locked_by)
+            if status not in _FINISHED_STATUSES:
+                self._write_checkpoint(job.job_id)
+
+        # Persist to SQLite ONLY once a video is completed
+        if status in _FINISHED_STATUSES:
+            title = None
+            video_path = None
+            video_dur = None
+            video_size = None
+            manifest_path = Path(job.output_dir) / "manifest.json"
+            if manifest_path.exists():
+                try:
+                    m = json.loads(manifest_path.read_text(encoding="utf-8"))
+                    title = m.get("title") or m.get("repo")
+                    video_dur = m.get("video_duration_seconds")
+                    video_size = m.get("video_size_bytes")
+                except Exception as exc:
+                    logger.warning("Could not read manifest for job %s: %s", job.job_id, type(exc).__name__)
+            candidate_mp4 = Path(job.output_dir) / "video" / "final.mp4"
+            if candidate_mp4.exists():
+                video_path = str(candidate_mp4)
+                if video_size is None:
+                    video_size = candidate_mp4.stat().st_size
+            with self._connect() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO generated_videos
+                        (job_id, repository_url, owner, repo, owner_lower, repo_lower,
+                         commit_sha, title, status, video_path, video_duration_seconds,
+                         video_size_bytes, job_json, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(job_id) DO UPDATE SET
+                        commit_sha = excluded.commit_sha,
+                        title = excluded.title,
+                        status = excluded.status,
+                        video_path = excluded.video_path,
+                        video_duration_seconds = excluded.video_duration_seconds,
+                        video_size_bytes = excluded.video_size_bytes,
+                        job_json = excluded.job_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        job.job_id,
+                        job.repository_url,
+                        job.owner,
+                        job.repo,
+                        ol,
+                        rl,
+                        job.commit_sha,
+                        title,
+                        status,
+                        video_path,
+                        video_dur,
+                        video_size,
+                        job.model_copy(update={"locked_by": None}).model_dump_json(),
+                        created_iso,
+                        updated_iso,
+                    ),
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(job_id) DO UPDATE SET
-                    owner_lower = excluded.owner_lower,
-                    repo_lower = excluded.repo_lower,
-                    status = excluded.status,
-                    current_stage = excluded.current_stage,
-                    locked_by = excluded.locked_by,
-                    job_json = excluded.job_json,
-                    updated_at = excluded.updated_at
-                """,
-                (
-                    job.job_id,
-                    job.owner.lower(),
-                    job.repo.lower(),
-                    job.status.value,
-                    job.current_stage.value if job.current_stage else None,
-                    job.locked_by,
-                    job.model_dump_json(),
-                    job.created_at.isoformat(),
-                    job.updated_at.isoformat(),
-                ),
-            )
+            with self._lock:
+                self._persist_final_stages(job)
+                self._checkpoint_path(job.job_id).unlink(missing_ok=True)
+                if locked_by is None:
+                    self._forget_finished(job.job_id)
 
     def get_video_job(self, job_id: str):
-        from backend.models.video_job import JobStatus, VideoGenerationJob
+        from backend.models.video_job import VideoGenerationJob
 
+        with self._lock:
+            entry = self._active_jobs.get(job_id)
+            if entry is not None:
+                return VideoGenerationJob.model_validate_json(entry["json"])
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT job_json, status, locked_by FROM video_generation_jobs WHERE job_id = ?",
+                "SELECT job_json FROM generated_videos WHERE job_id = ?",
                 (job_id,),
             ).fetchone()
-        if row is None:
-            return None
-        job = VideoGenerationJob.model_validate_json(row["job_json"])
-        job.status = JobStatus(row["status"])
-        job.locked_by = row["locked_by"]
-        return job
+        return VideoGenerationJob.model_validate_json(row["job_json"]) if row else None
 
-    def list_video_jobs(self, limit: int = 50):
-        from backend.models.video_job import JobStatus, VideoGenerationJob
+    def list_video_jobs(
+        self,
+        limit: int = 50,
+        *,
+        offset: int = 0,
+        owner: str | None = None,
+        repo: str | None = None,
+        jobs_root: Path | str | None = None,
+    ):
+        from backend.models.video_job import VideoGenerationJob
 
+        ol = owner.lower() if owner else None
+        rl = repo.lower() if repo else None
+        merged: dict[str, tuple[str, str]] = {}
+
+        # Persisted finished videos
+        sql = "SELECT job_id, updated_at, job_json FROM generated_videos WHERE 1=1"
+        params: list[object] = []
+        if ol:
+            sql += " AND owner_lower = ?"
+            params.append(ol)
+        if rl:
+            sql += " AND repo_lower = ?"
+            params.append(rl)
         with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT job_json, status, locked_by FROM video_generation_jobs ORDER BY updated_at DESC LIMIT ?",
-                (limit,),
-            ).fetchall()
-        out = []
-        for r in rows:
-            j = VideoGenerationJob.model_validate_json(r["job_json"])
-            j.status = JobStatus(r["status"])
-            j.locked_by = r["locked_by"]
-            out.append(j)
-        return out
+            for r in conn.execute(sql, tuple(params)).fetchall():
+                job = VideoGenerationJob.model_validate_json(r["job_json"])
+                try:
+                    candidate = Path(job.output_dir) / "video" / "final.mp4"
+                    try:
+                        missing = candidate.stat().st_size == 0 or not candidate.is_file()
+                    except FileNotFoundError:
+                        missing = True
+                    if missing:
+                        logger.warning("Removing missing video from library: %s", job.job_id)
+                        if jobs_root is not None:
+                            root = Path(jobs_root).resolve()
+                            expected = root / job.job_id
+                            if expected.parent == root and expected.resolve() == expected and Path(job.output_dir).resolve() == expected and expected.is_dir():
+                                try:
+                                    shutil.rmtree(expected)
+                                except OSError as exc:
+                                    logger.warning("Could not clean orphaned artifacts %s: %s", job.job_id, type(exc).__name__)
+                                    continue
+                        conn.execute("DELETE FROM generated_videos WHERE job_id = ?", (job.job_id,))
+                        continue
+                except OSError as exc:
+                    logger.warning("Could not inspect video %s: %s", job.job_id, type(exc).__name__)
+                    continue
+                merged[str(r["job_id"])] = (str(r["updated_at"]), str(r["job_json"]))
+
+        # Overlay active session jobs
+        with self._lock:
+            for jid, entry in self._active_jobs.items():
+                if entry["status"] in _FINISHED_STATUSES:
+                    continue
+                if ol and entry["owner_lower"] != ol:
+                    continue
+                if rl and entry["repo_lower"] != rl:
+                    continue
+                merged[jid] = (entry["updated_at"], entry["json"])
+
+        ordered = sorted(merged.values(), key=lambda x: x[0], reverse=True)
+        sliced = ordered[max(0, offset) : max(0, offset) + max(0, limit)]
+        return [VideoGenerationJob.model_validate_json(js) for _, js in sliced]
+
+    def list_queued_video_job_ids(self) -> list[str]:
+        with self._lock:
+            return [
+                jid for jid, e in self._active_jobs.items()
+                if e["status"] == "queued" and e["locked_by"] is None
+            ]
 
     def claim_video_job(self, job_id: str, worker_id: str) -> bool:
-        """Atomically lock a job so two workers never process it simultaneously."""
-        with self._connect() as conn:
-            cur = conn.execute(
-                """
-                UPDATE video_generation_jobs
-                SET locked_by = ?, status = 'running'
-                WHERE job_id = ? AND (locked_by IS NULL OR locked_by = ?) AND status != 'cancelled'
-                """,
-                (worker_id, job_id, worker_id),
-            )
-            return cur.rowcount == 1
+        with self._lock:
+            entry = self._active_jobs.get(job_id)
+            if entry is None:
+                return False
+            if entry["status"] not in {"queued", "paused", "failed"}:
+                return False
+            if entry["locked_by"] not in (None, worker_id):
+                return False
+            data = json.loads(entry["json"])
+            data["status"] = "running"
+            data["locked_by"] = worker_id
+            entry["status"] = "running"
+            entry["locked_by"] = worker_id
+            entry["updated_at"] = _now_iso()
+            data["updated_at"] = entry["updated_at"]
+            entry["json"] = json.dumps(data)
+            self._write_checkpoint(job_id)
+            return True
+
+    def requeue_video_job(self, job_id: str, *, require_preview: bool = False, approve_diagram: bool = False) -> bool:
+        with self._lock:
+            entry = self._active_jobs.get(job_id)
+            if entry is None or entry["status"] not in {"paused", "failed"} or entry["locked_by"] is not None:
+                return False
+            data = json.loads(entry["json"])
+            data["status"] = "queued"
+            data["locked_by"] = None
+            if require_preview:
+                data.setdefault("request", {})["review_diagram"] = True
+            if approve_diagram:
+                data["diagram_preview_approved"] = True
+            entry["status"] = "queued"
+            entry["updated_at"] = _now_iso()
+            data["updated_at"] = entry["updated_at"]
+            entry["json"] = json.dumps(data)
+            self._write_checkpoint(job_id)
+            return True
 
     def release_video_job_lock(self, job_id: str, worker_id: str) -> None:
-        with self._connect() as conn:
-            conn.execute(
-                "UPDATE video_generation_jobs SET locked_by = NULL WHERE job_id = ? AND locked_by = ?",
-                (job_id, worker_id),
-            )
+        with self._lock:
+            entry = self._active_jobs.get(job_id)
+            if entry and entry["locked_by"] == worker_id:
+                entry["locked_by"] = None
+                data = json.loads(entry["json"])
+                data["locked_by"] = None
+                entry["json"] = json.dumps(data)
+                if entry["status"] in _FINISHED_STATUSES:
+                    with self._connect() as conn:
+                        conn.execute(
+                            "UPDATE generated_videos SET job_json = ? WHERE job_id = ?",
+                            (entry["json"], job_id),
+                        )
+                    self._forget_finished(job_id)
+                else:
+                    self._write_checkpoint(job_id)
 
     def save_job_stage(self, stage_res) -> None:
-        from datetime import datetime, timezone
-
-        now_iso = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO video_job_stages (job_id, stage, status, stage_json, updated_at)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(job_id, stage) DO UPDATE SET
-                    status = excluded.status,
-                    stage_json = excluded.stage_json,
-                    updated_at = excluded.updated_at
-                """,
-                (
-                    stage_res.job_id,
-                    stage_res.stage.value,
-                    stage_res.status.value,
-                    stage_res.model_dump_json(),
-                    now_iso,
-                ),
-            )
+        with self._lock:
+            bucket = self._job_stages.setdefault(stage_res.job_id, {})
+            bucket[stage_res.stage.value] = stage_res.model_copy(deep=True)
+            self._write_checkpoint(stage_res.job_id)
 
     def get_job_stages(self, job_id: str):
-        from backend.models.video_job import STAGE_ORDER, StageExecutionResult
+        from backend.models.video_job import STAGE_ORDER
 
         order_map = {s.value: i for i, s in enumerate(STAGE_ORDER)}
-        with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT stage_json FROM video_job_stages WHERE job_id = ?",
-                (job_id,),
-            ).fetchall()
-        items = [StageExecutionResult.model_validate_json(r["stage_json"]) for r in rows]
+        with self._lock:
+            items = [v.model_copy(deep=True) for v in self._job_stages.get(job_id, {}).values()]
+        if not items:
+            from backend.models.video_job import StageExecutionResult
+            job = self.get_video_job(job_id)
+            if job and job.status.value in _FINISHED_STATUSES:
+                path = Path(job.output_dir) / "stages.json"
+                try:
+                    if path.is_file():
+                        items = [StageExecutionResult.model_validate(x) for x in json.loads(path.read_text(encoding="utf-8"))]
+                except (OSError, ValueError) as exc:
+                    logger.warning("Could not read finished job stages %s: %s", job_id, type(exc).__name__)
         items.sort(key=lambda s: order_map.get(s.stage.value, 999))
         return items
 
     def mark_interrupted_jobs_paused(self) -> int:
-        """Mark jobs left in 'running' after a crash/restart as 'paused' and clear stale locks."""
-        with self._connect() as conn:
-            cur = conn.execute(
-                """
-                UPDATE video_generation_jobs
-                SET status = 'paused', locked_by = NULL
-                WHERE status = 'running'
-                """
+        from backend.models.video_job import StageStatus
+        with self._lock:
+            count = 0
+            for job_id, entry in self._active_jobs.items():
+                if entry["status"] == "running":
+                    data = json.loads(entry["json"])
+                    data["status"] = "paused"
+                    data["locked_by"] = None
+                    entry["status"] = "paused"
+                    entry["locked_by"] = None
+                    entry["updated_at"] = _now_iso()
+                    data["updated_at"] = entry["updated_at"]
+                    entry["json"] = json.dumps(data)
+                    count += 1
+                if entry["status"] == "paused":
+                    for stage in self._job_stages.get(job_id, {}).values():
+                        if stage.status == StageStatus.RUNNING:
+                            stage.status = StageStatus.PENDING
+                            stage.completed_at = None
+                    self._write_checkpoint(job_id)
+            return count
+
+    def delete_video_job(self, job_id: str, jobs_root: Path | str) -> bool:
+        """Delete an idle job and its own artifacts, never an arbitrary path."""
+        with self._lock:
+            job = self.get_video_job(job_id)
+            if job is None:
+                return False
+            entry = self._active_jobs.get(job_id)
+            if job.status.value in {"queued", "running"} or (entry and entry["locked_by"]):
+                raise ValueError("Cancel running generation before deleting the job.")
+            self._checkpoint_path(job_id)
+            root = Path(jobs_root).resolve()
+            expected = root / job_id
+            if not job.output_dir or Path(job.output_dir).resolve() != expected or expected.resolve() != expected or expected.parent != root:
+                raise ValueError("The job output is outside the configured jobs folder.")
+            if expected.is_dir():
+                shutil.rmtree(expected)
+            self._checkpoint_path(job_id).unlink(missing_ok=True)
+            self._active_jobs.pop(job_id, None)
+            self._job_stages.pop(job_id, None)
+            with self._connect() as conn:
+                conn.execute("DELETE FROM generated_videos WHERE job_id = ?", (job_id,))
+            return True
+
+    # ------------------------------------------------------------------
+    # Session Memory: LLM Quota Usage & Validated Response Cache
+    # ------------------------------------------------------------------
+    def get_quota_usage(
+        self,
+        *,
+        provider: str,
+        model: str,
+        window_type: str,
+        window_key: str,
+    ) -> tuple[int, int]:
+        with self._lock:
+            v = self._quota.get((provider, model, window_type, window_key))
+            return (v[0], v[1]) if v else (0, 0)
+
+    def quota_usage_windows(
+        self,
+        *,
+        provider: str,
+        model: str,
+        minute_key: str,
+        previous_minute_key: str,
+        day_key: str,
+        aggregate_provider: bool = False,
+    ) -> tuple[int, int, int, int]:
+        with self._lock:
+            mr = mt = dr = dt = 0
+            for (p, m, wt, wk), (rc, tc) in self._quota.items():
+                if p != provider or (not aggregate_provider and m != model):
+                    continue
+                if wt == "minute" and wk in (minute_key, previous_minute_key):
+                    mr += rc
+                    mt += tc
+                elif wt == "day" and wk == day_key:
+                    dr += rc
+                    dt += tc
+            return mr, mt, dr, dt
+
+    def reserve_quota_atomic(
+        self,
+        *,
+        provider: str,
+        model: str,
+        minute_key: str,
+        previous_minute_key: str,
+        day_key: str,
+        estimated_tokens: int,
+        max_rpm: int,
+        max_tpm: int,
+        max_rpd: int | None,
+        max_tpd: int | None,
+        aggregate_provider: bool = False,
+    ) -> tuple[bool, str | None]:
+        tokens = max(0, estimated_tokens)
+        with self._lock:
+            for key in list(self._quota):
+                if (key[2] == "minute" and key[3] < previous_minute_key) or (key[2] == "day" and key[3] < day_key):
+                    self._quota.pop(key, None)
+            req, tok, dr, dt = self.quota_usage_windows(
+                provider=provider,
+                model=model,
+                minute_key=minute_key,
+                previous_minute_key=previous_minute_key,
+                day_key=day_key,
+                aggregate_provider=aggregate_provider,
             )
-            return cur.rowcount
+            if req >= max_rpm:
+                return False, "Provider RPM limit reached."
+            if tok + tokens > max_tpm:
+                return False, "Provider TPM limit reached."
+            if max_rpd is not None and dr >= max_rpd:
+                return False, "Provider RPD limit reached."
+            if max_tpd is not None and dt + tokens > max_tpd:
+                return False, "Provider TPD limit reached."
+            for wt, wk in (("day", day_key), ("minute", minute_key)):
+                k = (provider, model, wt, wk)
+                cur = self._quota.setdefault(k, [0, 0])
+                cur[0] += 1
+                cur[1] += tokens
+            return True, None
+
+    def increment_quota_usage(
+        self,
+        *,
+        provider: str,
+        model: str,
+        window_type: str,
+        window_key: str,
+        requests_delta: int = 0,
+        tokens_delta: int = 0,
+    ) -> None:
+        with self._lock:
+            k = (provider, model, window_type, window_key)
+            cur = self._quota.setdefault(k, [0, 0])
+            cur[0] = max(0, cur[0] + requests_delta)
+            cur[1] = max(0, cur[1] + tokens_delta)
+
+    def get_cached_llm_response(self, cache_key: str) -> str | None:
+        with self._lock:
+            entry = self._llm_cache.get(cache_key)
+            if entry is None:
+                return None
+            entry["hit_count"] += 1
+            entry["last_hit_at"] = _now_iso()
+            return entry["response_json"]
+
+    def save_cached_llm_response(
+        self,
+        *,
+        cache_key: str,
+        repository_id: str,
+        commit_sha: str,
+        provider: str,
+        model: str,
+        task_type: str,
+        prompt_version: str,
+        input_hash: str,
+        schema_version: str,
+        response_json: str,
+    ) -> None:
+        with self._lock:
+            self._llm_cache[cache_key] = {
+                "response_json": response_json,
+                "created_at": _now_iso(),
+                "last_hit_at": None,
+                "hit_count": 0,
+            }
+
+    def prune_llm_response_cache(
+        self,
+        *,
+        max_entries: int = 500,
+        max_age_days: int = 30,
+        preserve_keys: set[str] | None = None,
+    ) -> int:
+        cutoff_iso = (datetime.now(timezone.utc) - timedelta(days=max_age_days)).isoformat()
+        keep = set(preserve_keys or ())
+        with self._lock:
+            ordered = sorted(
+                self._llm_cache.items(),
+                key=lambda kv: kv[1]["last_hit_at"] or kv[1]["created_at"],
+                reverse=True,
+            )
+            to_delete: list[str] = []
+            retained = 0
+            for ck, meta in ordered:
+                if ck in keep:
+                    retained += 1
+                    continue
+                if meta["created_at"] < cutoff_iso or retained >= max_entries:
+                    to_delete.append(ck)
+                else:
+                    retained += 1
+            for ck in to_delete:
+                del self._llm_cache[ck]
+            return len(to_delete)
