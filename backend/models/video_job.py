@@ -139,6 +139,14 @@ class VideoGenerationJob(BaseModel):
     request: VideoGenerationRequest
 
 
+class RenderProgress(BaseModel):
+    phase: str
+    percent: float
+    frames_done: int | None = None
+    frames_total: int | None = None
+    estimated_capture_seconds_remaining: int | None = None
+
+
 class VideoGenerationProgress(BaseModel):
     job_id: str
     status: JobStatus
@@ -146,6 +154,8 @@ class VideoGenerationProgress(BaseModel):
     completed_stages: int
     total_stages: int
     percent_complete: float
+    active_stage_elapsed_seconds: float | None = None
+    render_progress: RenderProgress | None = None
     diagram_url: str | None = None
     diagram_preview_url: str | None = None
     stages: list[StageExecutionResult] = Field(default_factory=list)

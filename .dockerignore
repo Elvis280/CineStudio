@@ -4,8 +4,16 @@
 .venv
 **/__pycache__
 **/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
 **/node_modules
 **/dist
+frontend/.vite
+tmp
+.vscode
+.idea
+.DS_Store
+Thumbs.db
 data
 outputs
 **/*.mp4

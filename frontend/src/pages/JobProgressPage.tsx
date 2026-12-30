@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { CheckCircle2, Circle, Play, RefreshCw, XCircle } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { CheckCircle2, Circle, Play, RefreshCw, Trash2, XCircle } from 'lucide-react';
 import { api, ApiError, JobProgress } from '../api/client';
 import { DiagramReviewPanel } from '../components/DiagramReviewPanel';
+import { GenerationProgress } from '../components/GenerationProgress';
 
 const STAGE_LABELS: Record<string, string> = {
   repository_ingestion: 'Repository ingestion',
@@ -20,6 +21,7 @@ const STAGE_LABELS: Record<string, string> = {
 
 export function JobProgressPage() {
   const { jobId = '' } = useParams();
+  const navigate = useNavigate();
   const [progress, setProgress] = useState<JobProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -139,6 +141,19 @@ export function JobProgressPage() {
     }
   }
 
+  async function onDelete() {
+    if (!window.confirm('Delete this job and its generated files?')) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      await api.deleteJob(jobId);
+      navigate('/library');
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Could not delete job.');
+      setBusy(false);
+    }
+  }
+
   if (error && !progress) {
     return (
       <div className="container">
@@ -158,6 +173,7 @@ export function JobProgressPage() {
   const isDone = progress.status === 'completed' || progress.status === 'completed_with_warnings';
   const canResume = !waitingForDiagram && !diagramReady && (progress.status === 'failed' || progress.status === 'paused') && progress.error?.retryable !== false;
   const canCancel = progress.status === 'queued' || progress.status === 'running' || waitingForDiagram || diagramReady;
+  const canDelete = progress.status !== 'queued' && progress.status !== 'running';
 
   return (
     <div className="container" style={{ maxWidth: diagramReady ? 1180 : 860 }}>
@@ -185,8 +201,15 @@ export function JobProgressPage() {
                 <XCircle size={16} /> Cancel
               </button>
             )}
+            {canDelete && (
+              <button type="button" className="btn btn-danger" disabled={busy || checking || !!error} onClick={()=>void onDelete()}>
+                <Trash2 size={16} /> Delete
+              </button>
+            )}
           </div>
         </div>
+
+        <GenerationProgress progress={progress} stale={!!error} />
 
         {error && <div role="alert" className="alert alert-warn">
           {error} Showing last known status. {autoRetrying ? 'Reconnecting automatically.' : 'Retry the connection or return to the library.'}

@@ -1,0 +1,21 @@
+services:
+  reposketch:
+    image: elvis028/reposketch:1.0.0
+    init: true
+    restart: unless-stopped
+    shm_size: 1gb
+    ports:
+      - "127.0.0.1:8010:8010"
+    environment:
+      LLM_PROVIDER: router
+      DATABASE_PATH: /app/data/reposketch.db
+      REPOSKETCH_SERVE_FRONTEND: "true"
+      REPOSKETCH_LOCAL_DOCKER: "true"
+      GEMINI_TTS_WHISPER_PYTHON: /opt/venv/bin/python
+      GEMINI_TTS_WHISPER_MODEL: /opt/whisper/base.pt
+    volumes:
+      - reposketch_data:/app/data
+      - reposketch_outputs:/app/outputs
+volumes:
+  reposketch_data:
+  reposketch_outputs:

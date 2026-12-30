@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import signal
@@ -10,6 +11,8 @@ import subprocess
 import time
 from pathlib import Path
 from typing import Callable
+
+from backend.models.video_job import RenderProgress
 
 
 def build_composition_with_node(
@@ -108,3 +111,47 @@ def render_with_hyperframes(
         tail = log_path.read_text(encoding="utf-8", errors="replace")[-1200:] if log_path.exists() else ""
         raise RuntimeError(f"HyperFrames render failed (exit {proc.returncode}): {tail}")
     return round(time.monotonic() - t0, 2)
+
+
+_RENDER_PHASES = {
+    "compile": "Preparing composition",
+    "extract_video": "Preparing media",
+    "process_audio": "Preparing audio",
+    "start_browsers": "Starting capture workers",
+    "capture": "Capturing frames",
+    "encode": "Encoding video",
+    "assemble": "Assembling MP4",
+}
+
+
+def read_render_progress(log_path: Path, elapsed_seconds: float | None = None) -> RenderProgress | None:
+    """Read the last valid structured status from a bounded log tail; never expose raw logs."""
+    try:
+        with log_path.open("rb") as stream:
+            stream.seek(0, os.SEEK_END)
+            stream.seek(max(0, stream.tell() - 65536))
+            tail = stream.read().decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    for line in reversed(tail.splitlines()):
+        if "@hf-progress " not in line:
+            continue
+        try:
+            event = json.loads(line.split("@hf-progress ", 1)[1])
+            code = event["code"]
+            percent = float(event["pct"])
+            if code not in _RENDER_PHASES or not math.isfinite(percent) or not 0 <= percent <= 100:
+                continue
+        except (ValueError, KeyError, TypeError):
+            continue
+        progress = RenderProgress(phase=_RENDER_PHASES[code], percent=percent)
+        if code in {"capture", "encode"}:
+            done, total = event.get("done"), event.get("total")
+            if type(done) is int and type(total) is int and 0 <= done <= total and total > 0:
+                progress.frames_done, progress.frames_total = done, total
+                # Capture ETA is a rough average measured from stage start,
+                # not a promise about encoding, assembly, or overall completion.
+                if code == "capture" and done >= 30 and elapsed_seconds and elapsed_seconds >= 5:
+                    progress.estimated_capture_seconds_remaining = max(0, round((total - done) * elapsed_seconds / done))
+        return progress
+    return None

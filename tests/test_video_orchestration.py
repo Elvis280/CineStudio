@@ -369,3 +369,42 @@ async def test_render_stage_stops_worker_on_cancel(tmp_path):
         with pytest.raises(asyncio.CancelledError):
             await task
     assert stopped.is_set()
+
+def test_live_renderer_progress_reads_last_valid_event_and_reports_frames(tmp_path: Path) -> None:
+    from datetime import datetime, timezone, timedelta
+    from backend.models.video_job import StageExecutionResult, StageName
+    from backend.orchestration.render_bridge import read_render_progress
+    settings = _settings(tmp_path)
+    db = RepositoryDatabase(settings.database_path); db.initialize()
+    svc = VideoOrchestrationService(settings, db, jobs_root=tmp_path / "jobs", skip_render=True)
+    job = svc.create_job(VideoGenerationRequest(repository_url="https://github.com/pallets/flask"))
+    assert db.claim_video_job(job.job_id, "progress-test")
+    job = db.get_video_job(job.job_id)
+    job.current_stage = StageName.HYPERFRAMES_RENDERING
+    db.save_video_job(job)
+    db.save_job_stage(StageExecutionResult(job_id=job.job_id, stage=StageName.HYPERFRAMES_RENDERING,
+                                          status=StageStatus.RUNNING,
+                                          started_at=datetime.now(timezone.utc) - timedelta(seconds=100)))
+    log = Path(job.output_dir) / "composition/render.log"
+    assert read_render_progress(log) is None
+    log.parent.mkdir(parents=True)
+    log.write_text("unrelated log\n" + "x" * 70000 + "\n" +
+                   '@hf-progress {"code":"capture","done":500,"total":1000,"pct":47}\n' +
+                   '@hf-progress {"code":"capture","done":900,"total":1000,"pct":150}\n' +
+                   '@hf-progress {"code":"capture","done":', encoding="utf-8")
+    # A partial write and invalid event cannot replace the last measured status.
+    actual = svc.get_progress(job.job_id)
+    assert actual.render_progress.frames_done == 500
+    assert actual.render_progress.frames_total == 1000
+    assert actual.render_progress.percent == 47
+    assert actual.render_progress.phase == "Capturing frames"
+    assert 95 <= actual.render_progress.estimated_capture_seconds_remaining <= 105
+    assert actual.active_stage_elapsed_seconds >= 95
+    log.write_text('@hf-progress {"code":"assemble","done":5.3,"total":10,"pct":95}\n', encoding="utf-8")
+    result = read_render_progress(log, 200)
+    assert result.phase == "Assembling MP4"
+    assert result.percent == 95 and result.frames_total is None
+    assert result.estimated_capture_seconds_remaining is None
+    job.status = JobStatus.PAUSED
+    db.save_video_job(job)
+    assert svc.get_progress(job.job_id).render_progress is None

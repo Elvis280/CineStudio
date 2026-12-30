@@ -81,6 +81,14 @@ export interface JobProgress {
   completed_stages: number;
   total_stages: number;
   percent_complete: number;
+  active_stage_elapsed_seconds?: number | null;
+  render_progress?: {
+    phase: string;
+    percent: number;
+    frames_done?: number | null;
+    frames_total?: number | null;
+    estimated_capture_seconds_remaining?: number | null;
+  } | null;
   diagram_url?: string | null;
   diagram_preview_url?: string | null;
   stages: StageResult[];

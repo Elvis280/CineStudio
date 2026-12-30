@@ -78,8 +78,8 @@ quotas, token limits and bounded retries remain in place.
 | backend/orchestration | Resumable workflow; media_stages.py handles audio and rendering |
 | backend/audio | TTS, word alignment, captions and mouth timing |
 | renderer/src | Single procedural stickman and HTML/GSAP visual composition |
-| frontend/src | Generate, progress, library, watch, and settings |
-| data, outputs/jobs | Finished-video SQLite catalogue, JSON recovery checkpoints, generated artifacts and speech quota ledger |
+| frontend/src | Generate, progress (with resume/cancel/delete), library (with delete), watch, and settings |
+| data, outputs/jobs | Minimal SQLite (`generated_videos` table only for finished videos), generated MP4/caption artifacts, and optional speech quota ledger. Active jobs, repo indexes, graphs, quotas, and LLM caches live in session memory |
 
 Start with [the architecture walkthrough](docs/architecture.md) for an interview
 explanation, then read backend/orchestration/pipeline.py and follow its stages.
@@ -95,8 +95,8 @@ npm --prefix frontend run build
 npm --prefix renderer run demo
 ```
 
-Tests use fake provider responses, so the suite does not consume free API quota.
-For a one-container deployment, run `docker compose up --build -d`. See the [Docker deployment guide](docs/deployment.md) for ports, configuration and persistent volumes.
+Tests use fake provider responses (`158` Python tests, `30` JS tests), so the suite does not consume free API quota.
+For a one-container deployment, run `docker compose up --build -d` (build locally) or `docker compose -f compose.release.yaml up -d` (prebuilt `elvis028/reposketch:1.0.0` image). See the [Docker deployment guide](docs/deployment.md) for ports, configuration and persistent volumes.
 
 ## Scope and limitations
 

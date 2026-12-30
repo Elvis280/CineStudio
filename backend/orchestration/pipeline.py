@@ -82,6 +82,7 @@ from backend.models.video_job import (
 from backend.orchestration.errors import public_error, record_job_failure
 from backend.orchestration.render_bridge import build_composition_with_node
 from backend.orchestration.media_stages import synthesize_audio, render_video
+from backend.orchestration.render_bridge import read_render_progress
 from backend.orchestration.frame_quality import inspect_rendered_frames
 from backend.services.repository_service import RepositoryService
 from backend.storage.database import RepositoryDatabase
@@ -222,6 +223,12 @@ class VideoOrchestrationService:
             if stage.error:
                 stage.error = safe_error.message if safe_error and safe_error.stage == stage.stage.value else "This step previously failed."
         done = sum(1 for s in stages if s.status in {StageStatus.COMPLETED, StageStatus.COMPLETED_WITH_WARNINGS, StageStatus.SKIPPED})
+        running = next((s for s in stages if s.status == StageStatus.RUNNING and s.stage == job.current_stage), None)
+        elapsed = max(0.0, (_utc_now() - running.started_at).total_seconds()) if running and running.started_at else None
+        render_progress = (
+            read_render_progress(Path(job.output_dir) / "composition" / "render.log", elapsed)
+            if job.status == JobStatus.RUNNING and job.current_stage == StageName.HYPERFRAMES_RENDERING else None
+        )
         return VideoGenerationProgress(
             job_id=job_id,
             status=job.status,
@@ -229,6 +236,8 @@ class VideoOrchestrationService:
             completed_stages=done,
             total_stages=len(STAGE_ORDER),
             percent_complete=round((done / len(STAGE_ORDER)) * 100.0, 1),
+            active_stage_elapsed_seconds=elapsed,
+            render_progress=render_progress,
             diagram_url=(f"https://gitdiagram.com/{job.owner}/{job.repo}"
                          if job.status == JobStatus.PAUSED and safe_error and safe_error.error_type in {"DiagramRequired", "DiagramReady"} else None),
             diagram_preview_url=(f"/api/videos/jobs/{job.job_id}/diagram/preview"
