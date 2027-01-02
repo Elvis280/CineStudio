@@ -1,7 +1,7 @@
-import { useState, FormEvent } from 'react';
+import { useState, useEffect, FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, FileImage, Loader2 } from 'lucide-react';
-import { api, NarrationLanguage } from '../api/client';
+import { ArrowRight, FileImage, KeyRound, Loader2 } from 'lucide-react';
+import { api, CredentialStatus, NarrationLanguage } from '../api/client';
 import { validateGitHubRepoUrl } from '../utils/validation';
 import { StickmanBadge } from '../components/StickmanBadge';
 import { useJobs } from '../hooks/useJobs';
@@ -29,17 +29,31 @@ export function HomePage() {
   const [voice, setVoice] = useState('en-AU-WilliamMultilingualNeural');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [credStatus, setCredStatus] = useState<CredentialStatus | null>(null);
+  const [credLoaded, setCredLoaded] = useState(false);
   const { jobs, error: loadError, loading, reload } = useJobs();
+
+  useEffect(() => {
+    let active = true;
+    api.credentialStatus()
+      .then((s) => { if (active) { setCredStatus(s); setCredLoaded(true); } })
+      .catch(() => { if (active) { setCredStatus(null); setCredLoaded(true); } });
+    return () => { active = false; };
+  }, [voiceRevision]);
+
+  const apiConfigured = Boolean(credStatus && (credStatus.groq_configured || credStatus.gemini_configured));
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || !apiConfigured) return;
     setError(null);
     const check = validateGitHubRepoUrl(repoUrl);
     if (!check.valid || !check.normalized) {
       setError(check.error || 'Invalid GitHub repository URL.');
       return;
     }
+    const gitDiagramUrl = check.normalized.replace(/^https:\/\/github\.com\//i, 'https://gitdiagram.com/');
+    window.open(gitDiagramUrl, '_blank', 'noopener,noreferrer');
     setSubmitting(true);
     try {
       const created = await api.createJob({
@@ -78,7 +92,16 @@ export function HomePage() {
           Paste a public repository URL, review its architecture diagram, and generate a narrated 1080p video.
         </p>
 
-        <p style={{marginBottom:16,color:'var(--rs-ink-soft)'}}>Using your own Groq or Gemini account? <button type="button" className="text-button" onClick={() => setSearchParams({ setup: 'keys' })}>Configure API keys</button>.</p>
+        {credLoaded && !apiConfigured ? (
+          <div role="alert" className="alert alert-warn" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 18 }}>
+            <span>Add a free <strong>Groq</strong> or <strong>Gemini</strong> API key before generating a video.</span>
+            <button type="button" className="btn btn-primary" onClick={() => setSearchParams({ setup: 'keys' })}>
+              <KeyRound size={16} /> Configure API keys
+            </button>
+          </div>
+        ) : (
+          <p style={{marginBottom:16,color:'var(--rs-ink-soft)'}}>Using your own Groq or Gemini account? <button type="button" className="text-button" onClick={() => setSearchParams({ setup: 'keys' })}>Configure API keys</button>.</p>
+        )}
         <form onSubmit={onSubmit}>
           <label htmlFor="repo-url-input" style={{ display: 'block', fontWeight: 700, marginBottom: 8 }}>
             Public GitHub repository URL
@@ -95,7 +118,7 @@ export function HomePage() {
               disabled={submitting}
               required
             />
-            <button type="submit" className="btn btn-primary" disabled={submitting}>
+            <button type="submit" className="btn btn-primary" disabled={submitting || !apiConfigured} title={!apiConfigured ? 'Configure a Groq or Gemini API key first' : undefined}>
               {submitting ? <Loader2 size={18} className="spinner" /> : <FileImage size={18} />}
               {submitting ? 'Preparing...' : 'Prepare diagram'}
             </button>

@@ -1,0 +1,39 @@
+# syntax=docker/dockerfile:1
+FROM node:22-bookworm
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PATH="/opt/venv/bin:$PATH" \
+    GEMINI_TTS_WHISPER_PYTHON=/opt/venv/bin/python \
+    GEMINI_TTS_WHISPER_MODEL=/opt/whisper/base.pt \
+    REPOSKETCH_HYPERFRAMES_BIN=/usr/local/bin/hyperframes \
+    REPOSKETCH_RENDER_SOFTWARE=true
+WORKDIR /app
+RUN apt-get update && apt-get install --no-install-recommends -y python3 python3-venv ffmpeg ca-certificates fonts-noto-core libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt ./
+RUN python3 -m venv /opt/venv && pip install --no-cache-dir -r requirements.txt
+ARG WITH_GEMINI_TTS=true
+RUN if [ "$WITH_GEMINI_TTS" = true ]; then \
+      mkdir -p /opt/whisper && \
+      pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch && \
+      pip install --no-cache-dir openai-whisper==20250625 && \
+      python -c "import whisper; whisper.load_model('base', device='cpu', download_root='/opt/whisper')" && \
+      pip install --no-cache-dir "Jinja2>=3.1.6"; \
+    fi
+RUN npm install --global --no-audit --no-fund hyperframes@0.10.80
+USER node
+WORKDIR /home/node
+RUN hyperframes browser ensure
+USER root
+WORKDIR /app
+COPY backend/ backend/
+COPY config/ config/
+COPY renderer/package.json renderer/package-lock.json renderer/
+RUN npm --prefix renderer ci --omit=dev --no-audit --no-fund
+COPY renderer/ renderer/
+RUN mkdir -p /app/data /app/outputs && chown -R node:node /app \
+    && chmod a+rx /opt/venv \
+    && if [ -d /opt/whisper ]; then chmod a+rx /opt/whisper && chmod a+r /opt/whisper/base.pt; fi
+USER node
+EXPOSE 8001
+ENV DATABASE_PATH=/app/data/reposketch.db
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health',timeout=4)"
+CMD ["python", "-m", "uvicorn", "backend.worker_app:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "1"]

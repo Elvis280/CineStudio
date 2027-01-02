@@ -1,29 +1,65 @@
 services:
-  reposketch:
+  frontend:
     build:
       context: .
-      args:
-        WITH_GEMINI_TTS: "${WITH_GEMINI_TTS:-true}"
-    image: reposketch:local
+      dockerfile: Dockerfile.frontend
+    image: reposketch-frontend:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${REPOSKETCH_PORT:-8010}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    image: reposketch-api:local
     init: true
     restart: unless-stopped
-    stop_grace_period: 45s
-    shm_size: 1gb
-    ports:
-      - "127.0.0.1:${REPOSKETCH_PORT:-8010}:8010"
+    stop_grace_period: 30s
     env_file:
       - path: .env
         required: false
     environment:
       LLM_PROVIDER: "${LLM_PROVIDER:-router}"
       DATABASE_PATH: /app/data/reposketch.db
-      REPOSKETCH_SERVE_FRONTEND: "true"
+      REPOSKETCH_SERVE_FRONTEND: "false"
       REPOSKETCH_LOCAL_DOCKER: "true"
-      GEMINI_TTS_WHISPER_PYTHON: /opt/venv/bin/python
-      GEMINI_TTS_WHISPER_MODEL: /opt/whisper/base.pt
+      REPOSKETCH_WORKER_URL: http://worker:8001
+      REPOSKETCH_INTERNAL_TOKEN: "${REPOSKETCH_INTERNAL_TOKEN:-}"
     volumes:
       - reposketch_data:/app/data
       - reposketch_outputs:/app/outputs
+    depends_on:
+      worker:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+      args:
+        WITH_GEMINI_TTS: "${WITH_GEMINI_TTS:-true}"
+    image: reposketch-worker:local
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 45s
+    shm_size: 1gb
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      LLM_PROVIDER: "${LLM_PROVIDER:-router}"
+      DATABASE_PATH: /app/data/reposketch.db
+      GEMINI_TTS_WHISPER_PYTHON: /opt/venv/bin/python
+      GEMINI_TTS_WHISPER_MODEL: /opt/whisper/base.pt
+      REPOSKETCH_INTERNAL_TOKEN: "${REPOSKETCH_INTERNAL_TOKEN:-}"
+    volumes:
+      - reposketch_data:/app/data
+      - reposketch_outputs:/app/outputs
+
 volumes:
   reposketch_data:
   reposketch_outputs:

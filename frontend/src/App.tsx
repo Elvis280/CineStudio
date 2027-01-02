@@ -1,7 +1,6 @@
 import { Component, ReactNode, useEffect, useState } from "react";
 import { BrowserRouter, NavLink, Route, Routes } from 'react-router-dom';
 import { StickmanBadge } from './components/StickmanBadge';
-import { LandingPage } from './pages/LandingPage';
 import { HomePage } from './pages/HomePage';
 import { LibraryPage } from './pages/LibraryPage';
 import { JobProgressPage } from './pages/JobProgressPage';
@@ -67,7 +66,7 @@ export function App() {
             <span>RepoSketch</span>
           </NavLink>
           <nav className="nav-links" aria-label="Primary">
-            <NavLink to="/generate" end className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+            <NavLink to="/" end className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
               Generate
             </NavLink>
             <NavLink to="/library" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
@@ -80,7 +79,7 @@ export function App() {
       </header>
       <main>
         <Routes>
-          <Route path="/" element={<LandingPage />} />
+          <Route path="/" element={<HomePage />} />
           <Route path="/generate" element={<HomePage />} />
           <Route path="/library" element={<LibraryPage />} />
           <Route path="/settings" element={<SettingsPage />} />

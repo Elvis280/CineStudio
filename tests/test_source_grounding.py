@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from backend.capture.capture_service import ScreenshotCaptureService
 from backend.config import Settings
 from backend.intelligence.learning_objectives import plan_educational_objectives, select_adaptive_chapters
 from backend.intelligence.quality_evaluator import evaluate_storyboard_quality
@@ -16,10 +15,6 @@ from backend.intelligence.source_excerpts import (
     is_binary_or_generated,
     redact_secrets,
     verify_excerpt_matches_source,
-)
-from backend.models.application import (
-    CaptureRequest,
-    CaptureStatus,
 )
 from backend.models.repository import IndexingStatus, RepositoryIdentity, RepositoryMetadata, RepositoryProfile
 from backend.models.storyboard import (
@@ -148,31 +143,3 @@ def test_quality_evaluator_flags_critical_and_revision_chapters() -> None:
     assert rep.critical_count >= 2
     assert "c1" in rep.chapters_needing_revision
     assert any(i.category == "tone" for i in rep.issues)
-
-
-@pytest.mark.asyncio
-async def test_fail_closed_arbitrary_screenshot_capture(tmp_path: Path) -> None:
-    settings = Settings(
-        github_token=None,
-        database_path=tmp_path / "test.db",
-        max_index_files=100,
-        max_file_size_bytes=10_000,
-        max_total_download_bytes=100_000,
-        screenshot_cache_dir=tmp_path / "shots",
-        allow_arbitrary_public_capture=False,
-        egress_proxy_verified=False,
-    )
-    db = RepositoryDatabase(settings.database_path)
-    db.initialize()
-    ident = RepositoryIdentity(owner="demo", repo="app", canonical_url="https://github.com/demo/app")
-    profile = RepositoryProfile(
-        identity=ident,
-        commit_sha="abc",
-        status=IndexingStatus.COMPLETE,
-        metadata=RepositoryMetadata(identity=ident, default_branch="main", commit_sha="abc"),
-    )
-    svc = ScreenshotCaptureService(settings, db)
-    res = await svc.capture_for_repository(profile, CaptureRequest(urls=["https://example.com"]))
-    assert res.status == CaptureStatus.BLOCKED
-    assert res.blocked_count == 1
-    assert "fail-closed" in (res.artifacts[0].error_reason or "").lower()

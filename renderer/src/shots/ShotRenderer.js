@@ -184,14 +184,32 @@ function cubicBezierPoint(p0, p1, p2, p3, t) {
 }
 
 function edgeCurveSpec(src, dst) {
-  const start = { x: src.cx + src.w / 2 - 4, y: src.cy };
-  const end = { x: dst.cx - dst.w / 2 - 6, y: dst.cy };
-  const dx = Math.max(60, Math.abs(end.x - start.x) * 0.48);
-  const c1 = { x: start.x + dx, y: start.y };
-  const c2 = { x: end.x - dx, y: end.y };
+  const dxCenter = dst.cx - src.cx;
+  const dyCenter = dst.cy - src.cy;
+  const horizontal = Math.abs(dxCenter) >= Math.abs(dyCenter) * 0.6;
+  let start, end, c1, c2, labelPos;
+  if (horizontal) {
+    const dir = dxCenter >= 0 ? 1 : -1;
+    start = { x: src.cx + dir * (src.w / 2), y: src.cy };
+    end = { x: dst.cx - dir * (dst.w / 2 + 5), y: dst.cy };
+    const curve = Math.max(56, Math.abs(end.x - start.x) * 0.48);
+    c1 = { x: start.x + dir * curve, y: start.y };
+    c2 = { x: end.x - dir * curve, y: end.y };
+    const mid = cubicBezierPoint(start, c1, c2, end, 0.5);
+    labelPos = { x: mid.x, y: mid.y - 18 };
+  } else {
+    const dir = dyCenter >= 0 ? 1 : -1;
+    start = { x: src.cx, y: src.cy + dir * (src.h / 2) };
+    end = { x: dst.cx, y: dst.cy - dir * (dst.h / 2 + 5) };
+    const curve = Math.max(48, Math.abs(end.y - start.y) * 0.48);
+    c1 = { x: start.x, y: start.y + dir * curve };
+    c2 = { x: end.x, y: end.y - dir * curve };
+    const mid = cubicBezierPoint(start, c1, c2, end, 0.5);
+    labelPos = { x: mid.x + 18, y: mid.y };
+  }
   const d = `M ${start.x} ${start.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${end.x} ${end.y}`;
   const approxLen = Math.round(Math.hypot(end.x - start.x, end.y - start.y) * 1.18 + 20);
-  return { d, start, c1, c2, end, approxLen };
+  return { d, start, c1, c2, end, labelPos, approxLen, horizontal };
 }
 
 function safeId(prefix, id) {
@@ -233,7 +251,7 @@ function renderGraphSvg(shot, viewport, animLines, shotStart, shotDur, focusOut=
         <path id="${eid}-path" d="${spec.d}" stroke="${e.is_inferred ? '#64748b' : '#1e2022'}" stroke-width="4.2" stroke-linecap="round" fill="none"
           ${e.is_inferred ? '' : `stroke-dasharray="${spec.approxLen}" stroke-dashoffset="${dashInit}"`}
           marker-end="url(#${safeId(sid, 'arrow')})" />
-        ${e.label ? `<g transform="translate(${mid.x}, ${mid.y - 18})"><text x="0" y="5" text-anchor="middle" font-size="15" font-weight="800" fill="#1a535c">${escapeHtml(e.label)}</text></g>` : ''}
+        ${e.label ? `<g transform="translate(${spec.labelPos.x}, ${spec.labelPos.y})"><text x="0" y="5" text-anchor="${spec.horizontal ? 'middle' : 'start'}" font-size="15" font-weight="800" fill="#1a535c">${escapeHtml(e.label)}</text></g>` : ''}
       </g>`);
   });
 
@@ -261,7 +279,7 @@ function renderGraphSvg(shot, viewport, animLines, shotStart, shotDur, focusOut=
         <rect id="${nid}-focus" x="${-rx - 9}" y="${-ry - 9}" width="${rx * 2 + 18}" height="${ry * 2 + 18}" rx="${boxRadius + 6}" ry="${boxRadius + 6}" fill="none" stroke="#d97706" stroke-width="6" stroke-dasharray="10 6" stroke-linecap="round" opacity="0"/>
         <rect id="${nid}-shape" x="${-rx}" y="${-ry}" width="${rx * 2}" height="${ry * 2}" rx="${boxRadius}" ry="${boxRadius}" fill="${col.fill}" stroke="${col.stroke}" stroke-width="4" />
         ${iconMarkup}
-        <text id="${nid}-label" x="0" y="${hasValues?-15:iconMarkup?28:10}" text-anchor="middle" font-family="${isOp?DESIGN_TOKENS.typography.monoFont:DESIGN_TOKENS.typography.headingFont}" font-size="${fontSize}" font-weight="850" fill="${col.stroke}">${escapeHtml(n.label)}</text>
+        <text id="${nid}-label" x="0" y="${hasValues?-16:iconMarkup?28:0}" text-anchor="middle" dominant-baseline="central" font-family="${isOp?DESIGN_TOKENS.typography.monoFont:DESIGN_TOKENS.typography.headingFont}" font-size="${fontSize}" font-weight="850" fill="${col.stroke}">${escapeHtml(n.label)}</text>
         <text id="${nid}-val" x="0" y="18" text-anchor="middle" font-family="${DESIGN_TOKENS.typography.monoFont}" font-size="21" font-weight="750" fill="#1e2022">${escapeHtml(n.value_text || '')}</text>
         <text id="${nid}-sec" x="0" y="${ry+28}" text-anchor="middle" font-family="${DESIGN_TOKENS.typography.monoFont}" font-size="20" font-weight="750" fill="#b45309">${escapeHtml(n.secondary_text || '')}</text>
       </g>`);

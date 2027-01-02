@@ -17,15 +17,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.api.architecture import router as architecture_router
 from backend.api.access import install_access_gate
-from backend.api.capture import router as capture_router
 from backend.api.repositories import router as repositories_router
 from backend.api.system import router as system_router
 from backend.api.video_jobs import router as video_jobs_router
 from backend.architecture.architecture_service import ArchitectureService
 from backend.audio.provider import AudioProvider
-from backend.capture.capture_service import ScreenshotCaptureService
-from backend.capture.playwright_capture import PlaywrightCaptureBackend
 from backend.orchestration.pipeline import VideoOrchestrationService
+from backend.orchestration.remote_worker import RemoteVideoJobWorker
 from backend.orchestration.worker import VideoJobWorker
 from backend.config import Settings, get_settings
 from backend.graph.builder import KnowledgeGraphBuilder
@@ -41,7 +39,6 @@ def create_app(
     github_transport: httpx.AsyncBaseTransport | None = None,
     gitdiagram_transport: httpx.AsyncBaseTransport | None = None,
     audio_provider: AudioProvider | None = None,
-    capture_backend: PlaywrightCaptureBackend | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application."""
     app_settings = settings or get_settings()
@@ -68,18 +65,20 @@ def create_app(
         transport=gitdiagram_transport,
     )
     graph_builder = KnowledgeGraphBuilder(app_settings)
-    capture_service = ScreenshotCaptureService(
-        app_settings,
-        database,
-        backend=capture_backend,
-    )
     video_orchestration = VideoOrchestrationService(
         app_settings,
         database,
         audio_provider=audio_provider,
         architecture_service=arch_service,
     )
-    video_worker = VideoJobWorker(video_orchestration, max_concurrency=1)
+    if app_settings.worker_url:
+        video_worker = RemoteVideoJobWorker(
+            video_orchestration,
+            worker_url=app_settings.worker_url,
+            internal_token=app_settings.internal_token,
+        )
+    else:
+        video_worker = VideoJobWorker(video_orchestration, max_concurrency=1)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -138,20 +137,44 @@ def create_app(
     app.state.repository_service = service
     app.state.architecture_service = arch_service
     app.state.graph_builder = graph_builder
-    app.state.capture_service = capture_service
     app.state.video_orchestration = video_orchestration
     app.state.video_worker = video_worker
 
     # One private workspace. User credentials remain in process memory.
-    def set_runtime_credentials(groq_key: str | None, gemini_key: str | None, *, enabled: bool) -> None:
+    def set_runtime_credentials(
+        groq_key: str | None,
+        gemini_key: str | None,
+        *,
+        github_token: str | None = None,
+        enabled: bool,
+    ) -> None:
         if video_worker.busy or any(job.status.value in {"running", "queued"} for job in database.list_video_jobs(limit=500)):
             raise RuntimeError("Finish or cancel active video jobs before changing API keys.")
-        updated = replace(
-            app_settings, byok_active=True, groq_api_key=groq_key, gemini_api_key=gemini_key,
-            llm_provider="router", llm_api_key=None, llm_model=None, llm_base_url=None,
-            gemini_tts_free_tier=bool(gemini_key), free_tier_confirmed=True,
-        ) if enabled else app_settings
+        if not enabled:
+            updated = app_settings
+        else:
+            current = app.state.settings
+            effective_github = github_token if github_token is not None else current.github_token
+            if groq_key is None and gemini_key is None:
+                # GitHub-token-only update: keep existing LLM credentials & mode untouched.
+                updated = replace(current, github_token=effective_github)
+            else:
+                updated = replace(
+                    app_settings,
+                    byok_active=True,
+                    groq_api_key=groq_key,
+                    gemini_api_key=gemini_key,
+                    github_token=effective_github,
+                    llm_provider="router",
+                    llm_api_key=None,
+                    llm_model=None,
+                    llm_base_url=None,
+                    gemini_tts_free_tier=bool(gemini_key),
+                    free_tier_confirmed=True,
+                )
+        new_repo_service = RepositoryService(updated, database, github_transport=github_transport)
         new_video = VideoOrchestrationService(updated, database, audio_provider=audio_provider, architecture_service=arch_service)
+        app.state.repository_service = new_repo_service
         app.state.video_orchestration = new_video
         video_worker.service = new_video
         app.state.settings = updated
@@ -164,7 +187,6 @@ def create_app(
 
     app.include_router(repositories_router)
     app.include_router(architecture_router)
-    app.include_router(capture_router)
     app.include_router(video_jobs_router)
     app.include_router(system_router)
     if app_settings.serve_frontend:

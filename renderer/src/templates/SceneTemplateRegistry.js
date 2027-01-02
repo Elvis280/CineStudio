@@ -383,7 +383,7 @@ export function renderSceneTemplate(scene, context = {}) {
     const steps = (Array.isArray(scene.flow_steps) && scene.flow_steps.length ? scene.flow_steps : (scene.visual_elements || [])).slice(0, 5);
     const cols = Math.max(1, steps.length);
     bodyHtml = `
-      <div style="position:absolute;left:540px;top:276px;width:1280px;display:flex;align-items:stretch;justify-content:space-between;gap:14px;">
+      <div style="position:absolute;left:540px;top:276px;width:1280px;display:flex;align-items:center;justify-content:space-between;gap:14px;">
         ${steps.map((st, i) => {
           const doodle = doodleRegistry ? doodleRegistry.resolve(st.doodle || st.label || st.content, st.label) : null;
           const img = doodle?.path ? `<img src="${escapeHtml(doodle.path)}" alt="${escapeHtml(st.label || st.content)}" style="width:112px;height:112px;" />` : '';
@@ -391,7 +391,7 @@ export function renderSceneTemplate(scene, context = {}) {
           const valBadge = st.value_example
             ? `<div style="margin-top:6px;padding:4px 10px;background:#e6f4f1;border-radius:8px;font-family:${DESIGN_TOKENS.typography.monoFont};font-size:15px;font-weight:800;color:${DESIGN_TOKENS.colors.teal};">${escapeHtml(st.value_example)}</div>`
             : '';
-          return `<div id="${scene.scene_id}-step-${i}" style="flex:1;padding:24px 18px;text-align:center;min-height:285px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;opacity:0.26;background:#fffdf5;border:3.5px solid ${DESIGN_TOKENS.colors.ink};border-radius:20px;box-shadow:5px 5px 0 rgba(30,32,34,0.12);position:relative;">
+          return `<div id="${scene.scene_id}-step-${i}" style="flex:1;padding:24px 18px;text-align:center;min-height:300px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;opacity:0.26;background:#fffdf5;border:3.5px solid ${DESIGN_TOKENS.colors.ink};border-radius:20px;box-shadow:5px 5px 0 rgba(30,32,34,0.12);position:relative;">
             <div id="${scene.scene_id}-step-focus-${i}" style="position:absolute;inset:-6px;border:5px dashed #d97706;border-radius:24px;opacity:0;pointer-events:none;"></div>
             <div style="font-size:14px;font-weight:800;color:${DESIGN_TOKENS.colors.teal};letter-spacing:0.6px;">STEP ${String(i + 1).padStart(2, '0')}</div>
             <div style="position:relative;width:116px;height:116px;display:grid;place-items:center;">

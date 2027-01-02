@@ -6,6 +6,7 @@ export interface CredentialStatus {
   mode: 'server' | 'byok';
   groq_configured: boolean;
   gemini_configured: boolean;
+  github_configured: boolean;
   gemini_tts_enabled: boolean;
   storage: 'memory' | 'environment';
   free_only_mode: boolean;
@@ -216,7 +217,7 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
 
 export const api = {
   credentialStatus:()=>requestJson<CredentialStatus>('/api/system/credentials'),
-  configureCredentials:(payload:{groq_api_key:string;gemini_api_key:string;free_tier_confirmed:boolean})=>
+  configureCredentials:(payload:{groq_api_key?:string;gemini_api_key?:string;github_token?:string;free_tier_confirmed?:boolean})=>
     requestJson<CredentialStatus>('/api/system/credentials',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),
   clearCredentials:()=>requestJson<CredentialStatus>('/api/system/credentials',{method:'DELETE'}),
   narrationOptions:()=>requestJson<NarrationOptions>('/api/system/narration-options'),

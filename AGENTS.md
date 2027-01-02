@@ -19,12 +19,16 @@ The web and CLI both call VideoOrchestrationService in
 backend/orchestration/pipeline.py. Stage-specific prompts and typed responses
 are in backend/intelligence/prompts.py and overview_schemas.py. The renderer
 consumes data from the compiled timeline, not executable LLM output.
+In Docker Compose, the app runs as a 3-service hybrid split (`frontend` nginx
+proxy, `api` FastAPI server, and internal `worker` renderer via
+`backend/worker_app.py`). Local dev and tests run embedded in one process.
 
 ## Constraints
 
 1. Pin GitHub reads to the resolved commit and validate files and source links.
 2. Never expose a GitHub token to other providers or persist API keys in jobs.
-3. Preserve free-only model policy and actual provider quota safeguards.
+3. Default to free-only models and provider quota safeguards; paid models require
+   explicit user opt-in and confirmation (declining falls back to free models/quotas).
 4. Never silently substitute a mock video for a real generation.
 5. Treat unverified GitDiagram and static call edges as inferred, not proven.
 6. Keep job checkpoints/caches and existing outputs intact when editing.

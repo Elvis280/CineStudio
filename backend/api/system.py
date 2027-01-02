@@ -19,20 +19,40 @@ router = APIRouter(prefix="/api/system", tags=["system"])
 
 @router.get("/readiness")
 def readiness(request: Request):
-    binaries={name:bool(shutil.which(name)) for name in ("node","ffmpeg","ffprobe","npx")}
     try:
         request.app.state.database.list_video_jobs(limit=1)
         database=True
     except Exception:
         database=False
     settings=request.app.state.settings
+    if settings.worker_url:
+        import urllib.request, json as _json
+        worker_ok = False
+        worker_busy = False
+        try:
+            with urllib.request.urlopen(f"{settings.worker_url}/health", timeout=3) as resp:
+                if resp.status == 200:
+                    wdata = _json.loads(resp.read().decode("utf-8"))
+                    worker_ok = wdata.get("status") == "ok"
+                    worker_busy = bool(wdata.get("busy"))
+        except Exception:
+            worker_ok = False
+        data = {
+            "database": database,
+            "mode": "hybrid",
+            "worker": {"configured": True, "reachable": worker_ok, "busy": worker_busy},
+            "ready": database and worker_ok,
+        }
+        return JSONResponse(data, status_code=200 if data["ready"] else 503)
+
+    binaries={name:bool(shutil.which(name)) for name in ("node","ffmpeg","ffprobe","npx")}
     configured_renderer=os.getenv("REPOSKETCH_HYPERFRAMES_BIN")
     binaries["hyperframes"]=Path(configured_renderer).is_file() if configured_renderer else binaries["npx"]
     model=Path(settings.gemini_tts_whisper_model) if settings.gemini_tts_whisper_model else Path.home()/".cache"/"whisper"/"base.pt"
     whisper_python=settings.gemini_tts_whisper_python
     whisper_ready=model.is_file() and (not whisper_python or bool(shutil.which(whisper_python)) or Path(whisper_python).is_file())
     gemini_ready=not settings.gemini_tts_free_tier or bool(settings.gemini_api_key and whisper_ready)
-    data={"database":database,"binaries":binaries,"gemini_tts":{"enabled":settings.gemini_tts_free_tier,"alignment_ready":whisper_ready},
+    data={"database":database,"mode":"embedded","binaries":binaries,"gemini_tts":{"enabled":settings.gemini_tts_free_tier,"alignment_ready":whisper_ready},
           "ready":database and all(binaries.values()) and gemini_ready}
     return JSONResponse(data,status_code=200 if data["ready"] else 503)
 
@@ -69,6 +89,7 @@ def _credential_status(request: Request) -> JSONResponse:
         {"mode": "byok" if settings.byok_active else "server",
          "groq_configured": bool(settings.groq_api_key),
          "gemini_configured": bool(settings.gemini_api_key),
+         "github_configured": bool(settings.github_token),
          "gemini_tts_enabled": bool(settings.gemini_api_key and settings.gemini_tts_free_tier),
          "storage": "memory" if settings.byok_active else "environment",
          "free_only_mode": load_router_config(settings.llm_router_config).free_only_mode},
@@ -105,30 +126,34 @@ async def configure_credentials(request: Request):
             raise ValueError()
         import json
         data = json.loads(body)
-        if not isinstance(data, dict) or set(data) - {"groq_api_key", "gemini_api_key", "free_tier_confirmed"}:
+        if not isinstance(data, dict) or set(data) - {"groq_api_key", "gemini_api_key", "github_token", "free_tier_confirmed"}:
             raise ValueError()
-        if data.get("free_tier_confirmed") is not True:
-            raise HTTPException(400, "Confirm both supplied provider accounts are on unbilled free tiers.")
         keys = []
-        for name in ("groq_api_key", "gemini_api_key"):
+        for name in ("groq_api_key", "gemini_api_key", "github_token"):
             key = data.get(name)
             if key is None or key == "":
                 keys.append(None)
             elif isinstance(key, str) and re.fullmatch(
-                r"[A-Za-z0-9_.-]{16,512}" if name == "gemini_api_key" else r"[A-Za-z0-9_-]{16,256}",
+                r"[A-Za-z0-9_.-]{16,512}" if name in {"gemini_api_key", "github_token"} else r"[A-Za-z0-9_-]{16,256}",
                 key.strip(),
             ):
                 keys.append(key.strip())
             else:
                 raise ValueError()
+        groq_key, gemini_key, github_token = keys
+        has_llm_key = bool(groq_key or gemini_key)
+        if has_llm_key and data.get("free_tier_confirmed") is not True:
+            raise HTTPException(400, "Confirm both supplied provider accounts are on unbilled free tiers.")
         if not any(keys):
-            raise HTTPException(400, "Enter at least one provider API key.")
+            raise HTTPException(400, "Enter at least one API key or GitHub token.")
     except HTTPException:
         raise
     except (ValueError, TypeError, UnicodeError):
         raise HTTPException(400, "Invalid API credential input.") from None
     try:
-        request.app.state.set_runtime_credentials(keys[0], keys[1], enabled=True)
+        request.app.state.set_runtime_credentials(
+            groq_key, gemini_key, github_token=github_token, enabled=True
+        )
     except RuntimeError:
         raise HTTPException(409, "Finish or cancel active video jobs before changing API keys.") from None
     return _credential_status(request)
@@ -138,7 +163,7 @@ async def configure_credentials(request: Request):
 async def clear_credentials(request: Request):
     _require_credential_access(request)
     try:
-        request.app.state.set_runtime_credentials(None, None, enabled=False)
+        request.app.state.set_runtime_credentials(None, None, github_token=None, enabled=False)
     except RuntimeError:
         raise HTTPException(409, "Finish or cancel active video jobs before changing API keys.") from None
     return _credential_status(request)

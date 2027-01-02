@@ -102,6 +102,8 @@ class Settings:
     public_deployment: bool = False
     local_docker_workspace: bool = False
     free_tier_confirmed: bool = False
+    worker_url: str | None = None
+    internal_token: str | None = field(default=None, repr=False)
 
     @property
     def is_github_authenticated(self) -> bool:
@@ -210,4 +212,6 @@ def get_settings() -> Settings:
         public_deployment=os.getenv("REPOSKETCH_PUBLIC_DEPLOYMENT","false").lower() in {"1","true","yes"},
         local_docker_workspace=os.getenv("REPOSKETCH_LOCAL_DOCKER","false").lower() in {"1","true","yes"},
         free_tier_confirmed=os.getenv("REPOSKETCH_FREE_TIER_CONFIRMED","false").lower() in {"1","true","yes"},
+        worker_url=(os.getenv("REPOSKETCH_WORKER_URL", "").strip().rstrip("/") or None),
+        internal_token=(os.getenv("REPOSKETCH_INTERNAL_TOKEN", "").strip() or None),
     )

@@ -12,6 +12,7 @@ export function ApiKeyForm({ onSaved, onContinue, onBusyChange }: Props) {
   const [status, setStatus] = useState<CredentialStatus | null>(null);
   const [groq, setGroq] = useState('');
   const [gemini, setGemini] = useState('');
+  const [github, setGithub] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -34,22 +35,28 @@ export function ApiKeyForm({ onSaved, onContinue, onBusyChange }: Props) {
   function resetInputs() {
     setGroq('');
     setGemini('');
+    setGithub('');
     setConfirmed(false);
   }
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (busy || !confirmed || (!groq.trim() && !gemini.trim())) return;
+    const hasLlm = Boolean(groq.trim() || gemini.trim());
+    const hasGithub = Boolean(github.trim());
+    if (busy || (!hasLlm && !hasGithub) || (hasLlm && !confirmed)) return;
     updateBusy(true);
     setError('');
     setMessage('');
     try {
       const next = await api.configureCredentials({
-        groq_api_key: groq.trim(), gemini_api_key: gemini.trim(), free_tier_confirmed: confirmed,
+        groq_api_key: groq.trim(),
+        gemini_api_key: gemini.trim(),
+        github_token: github.trim(),
+        free_tier_confirmed: confirmed,
       });
       setStatus(next);
       resetInputs();
-      setMessage('Your API keys are active for new jobs.');
+      setMessage(hasLlm ? 'Your API keys are active for new jobs.' : 'Your GitHub token is active for repository ingestion.');
       onSaved?.(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save credentials.');
@@ -74,6 +81,8 @@ export function ApiKeyForm({ onSaved, onContinue, onBusyChange }: Props) {
   }
 
   const configured = status && (status.groq_configured || status.gemini_configured);
+  const hasLlmInput = Boolean(groq.trim() || gemini.trim());
+  const hasAnyInput = hasLlmInput || Boolean(github.trim());
   return (
     <div className="credential-form">
       {error && <div role="alert" className="alert alert-error">
@@ -84,6 +93,7 @@ export function ApiKeyForm({ onSaved, onContinue, onBusyChange }: Props) {
         <span>Current mode: <strong>{status.mode === 'byok' ? 'Your keys' : 'Server configuration'}</strong></span>
         <span>Groq: <strong>{status.groq_configured ? 'Configured' : 'Not configured'}</strong></span>
         <span>Gemini: <strong>{status.gemini_configured ? 'Configured' : 'Not configured'}</strong></span>
+        <span>GitHub: <strong>{status.github_configured ? 'Configured (5,000 req/hr)' : 'Not configured (60 req/hr)'}</strong></span>
       </div>}
       <form onSubmit={save} autoComplete="off">
         <div className="credential-provider">
@@ -106,20 +116,30 @@ export function ApiKeyForm({ onSaved, onContinue, onBusyChange }: Props) {
           <input id="gemini-key" name="gemini-key" type="password" autoComplete="new-password" spellCheck={false}
             className="input mono" placeholder="Paste your Gemini key" value={gemini} disabled={busy} onChange={event => setGemini(event.target.value)}/>
         </div>
-        <p className="credential-hint">At least one key is required. Both are recommended. Blank providers are disabled when you save your own keys.</p>
+        <div className="credential-provider">
+          <div className="credential-provider-header">
+            <div><label htmlFor="github-token">GitHub Personal Access Token</label><small>Optional · raises GitHub limit from 60 to 5,000 req/hr (public read-only)</small></div>
+            <a className="btn btn-sm credential-key-link" href="https://github.com/settings/tokens" target="_blank" rel="noopener noreferrer">
+              Generate token <ExternalLink size={14}/>
+            </a>
+          </div>
+          <input id="github-token" name="github-token" type="password" autoComplete="new-password" spellCheck={false}
+            className="input mono" placeholder="Paste your GitHub token (optional)" value={github} disabled={busy} onChange={event => setGithub(event.target.value)}/>
+        </div>
+        <p className="credential-hint">Enter at least one LLM key (or just a GitHub token). Blank LLM providers are disabled when saving your own keys; an existing GitHub token is preserved if left blank.</p>
         <label className="credential-confirm">
           <input type="checkbox" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)}/>
-          <span>I confirm my supplied accounts use unbilled free tiers. RepoSketch cannot verify provider billing settings.</span>
+          <span>I confirm my supplied LLM accounts use unbilled free tiers. RepoSketch cannot verify provider billing settings.</span>
         </label>
         <div className="credential-actions">
-          <button className="btn btn-primary" type="submit" disabled={busy || !status || !confirmed || (!groq.trim() && !gemini.trim())}>
-            <KeyRound size={16}/> {busy ? 'Saving…' : onContinue ? 'Save keys & continue' : 'Use my keys'}
+          <button className="btn btn-primary" type="submit" disabled={busy || !status || !hasAnyInput || (hasLlmInput && !confirmed)}>
+            <KeyRound size={16}/> {busy ? 'Saving…' : onContinue ? 'Save keys & continue' : configured ? 'Update API key' : 'Use my keys'}
           </button>
           {onContinue && configured && <button className="btn" type="button" disabled={busy} onClick={onContinue}>Continue with configured keys</button>}
           {!onContinue && status?.mode === 'byok' && <button className="btn" type="button" disabled={busy} onClick={clear}>Clear keys</button>}
         </div>
       </form>
-      <p className="credential-privacy"><LockKeyhole size={15}/> Keys stay in server memory until cleared or restarted. They aren't saved in videos or browser storage.</p>
+      <p className="credential-privacy"><LockKeyhole size={15}/> Runtime keys stay in server memory until cleared or restarted. To keep keys across Docker restarts, add <code>GROQ_API_KEY</code>, <code>GEMINI_API_KEY</code>, and <code>GITHUB_TOKEN</code> to your local <code>.env</code> file — you can still override them here anytime.</p>
     </div>
   );
 }

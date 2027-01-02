@@ -50,6 +50,7 @@ async def test_byok_api_is_write_only_and_disables_missing_provider(tmp_path, mo
         saved=await client.put("/api/system/credentials",json={"gemini_api_key":own_gemini,"free_tier_confirmed":True})
         assert saved.status_code==200
         assert saved.json()=={"mode":"byok","groq_configured":False,"gemini_configured":True,
+                              "github_configured":False,
                               "gemini_tts_enabled":True,"storage":"memory","free_only_mode":True}
         assert saved.headers["cache-control"]=="no-store"
         assert own_gemini not in saved.text and server_groq not in saved.text
@@ -57,6 +58,16 @@ async def test_byok_api_is_write_only_and_disables_missing_provider(tmp_path, mo
         assert live.gemini_api_key==own_gemini and live.groq_api_key is None
         assert app.state.video_worker.service.settings is live
         assert app.state.video_orchestration.settings is live
+        assert app.state.repository_service._settings is live
+        # Updating only GitHub token preserves existing BYOK LLM keys and rebuilds repository_service.
+        own_gh="ghp_test_only_fake_github_token_123456"
+        gh_saved=await client.put("/api/system/credentials",json={"github_token":own_gh})
+        assert gh_saved.status_code==200
+        assert gh_saved.json()["github_configured"] is True
+        assert gh_saved.json()["gemini_configured"] is True
+        assert own_gh not in gh_saved.text
+        assert app.state.settings.github_token==own_gh
+        assert app.state.repository_service._settings.github_token==own_gh
         registry=ProviderRegistry.from_settings(live)
         assert not registry.get("groq").available
         assert registry.get("gemini").provider._api_key==own_gemini

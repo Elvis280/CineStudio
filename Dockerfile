@@ -8,7 +8,6 @@ RUN npm run build
 
 FROM node:22-bookworm
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PATH="/opt/venv/bin:$PATH" \
-    PLAYWRIGHT_BROWSERS_PATH=/opt/playwright \
     GEMINI_TTS_WHISPER_PYTHON=/opt/venv/bin/python \
     GEMINI_TTS_WHISPER_MODEL=/opt/whisper/base.pt \
     REPOSKETCH_HYPERFRAMES_BIN=/usr/local/bin/hyperframes \
@@ -18,7 +17,6 @@ RUN apt-get update && apt-get install --no-install-recommends -y python3 python3
     && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt ./
 RUN python3 -m venv /opt/venv && pip install --no-cache-dir -r requirements.txt \
-    && python -m playwright install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/*
 # CPU-only Whisper is needed for free-tier Gemini narration and is installed once.
 # Keep it separate so an Edge-only deployment can choose a smaller build.
@@ -45,7 +43,7 @@ RUN npm --prefix renderer ci --omit=dev --no-audit --no-fund
 COPY renderer/ renderer/
 COPY --from=frontend /app/frontend/dist frontend/dist
 RUN mkdir -p data outputs && chown -R node:node /app \
-    && chmod a+rx /opt/playwright /opt/venv \
+    && chmod a+rx /opt/venv \
     && if [ -d /opt/whisper ]; then chmod a+rx /opt/whisper && chmod a+r /opt/whisper/base.pt; fi
 USER node
 EXPOSE 8010
